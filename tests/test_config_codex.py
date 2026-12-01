@@ -1,5 +1,6 @@
 """config_codex.sh renders a valid config.toml from env vars."""
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,39 @@ def test_render_uses_defaults(tmp_path):
     text = out.read_text()
     assert 'base_url = "https://api.openai.com/v1"' in text
     assert "${" not in text
+    config = tomllib.loads(text)
+    assert "daybreak" not in config
+    assert "model_catalog_url" not in config["model_providers"]["vigilo"]
+
+
+@pytest.mark.parametrize("program,enabled", [
+    ("standard", False), ("daybreak_blue", True), ("daybreak_red", True),
+])
+@pytest.mark.parametrize("catalog", ["", "https://gateway.example/catalog?team=security&v=1"])
+def test_daybreak_config(tmp_path, program, enabled, catalog):
+    out = tmp_path / "config.toml"
+    env = {"PATH": "/usr/bin:/bin", "CODEX_HOME": str(tmp_path),
+           "CODEX_CYBER_ACCESS_PROGRAM": program, "CODEX_MODEL_CATALOG_URL": catalog}
+    subprocess.run(["bash", str(SCRIPT), str(TEMPLATE), str(out)], check=True, env=env)
+    config = tomllib.loads(out.read_text())
+    assert config["daybreak"] is enabled
+    provider = config["model_providers"]["vigilo"]
+    assert provider["capabilities"]["cyber_access_programs"] is True
+    assert provider["requires_openai_auth"] is True
+    assert provider["model_catalog_url"] == (
+        catalog or "https://chatgpt.com/backend-api/codex/models")
+
+
+@pytest.mark.parametrize("program,wire", [("blue", "responses"), ("daybreak_blue", "chat"),
+                                          ("standard", "chat")])
+def test_invalid_daybreak_config_fails(tmp_path, program, wire):
+    result = subprocess.run(
+        ["bash", str(SCRIPT), str(TEMPLATE)], capture_output=True, text=True,
+        env={"PATH": "/usr/bin:/bin", "CODEX_HOME": str(tmp_path),
+             "CODEX_CYBER_ACCESS_PROGRAM": program, "CODEX_WIRE_API": wire})
+    assert result.returncode != 0
+    assert "CODEX_CYBER_ACCESS_PROGRAM" in result.stderr
+    assert not (tmp_path / "config.toml").exists()
 
 
 def _render_base_url(tmp_path, base_url):

@@ -70,9 +70,62 @@ selected (or default) backend is unusable.
 | Backend id | Usable when | Models offered (medium first) |
 |---|---|---|
 | `claude` | `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`, or Foundry: `ANTHROPIC_FOUNDRY_API_KEY` + `ANTHROPIC_FOUNDRY_BASE_URL` (or `ANTHROPIC_FOUNDRY_RESOURCE`). Bedrock is not supported | `ANTHROPIC_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` (or the built-in defaults) |
-| `codex` | `CODEX_API_KEY` (or `OPENAI_API_KEY`), optional `CODEX_BASE_URL`, and `CODEX_WIRE_API=chat` (the default `responses` is not supported by the grey-box client yet) | `CODEX_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` |
+| `codex` | `CODEX_API_KEY` (or `OPENAI_API_KEY`), optional `CODEX_BASE_URL`; `CODEX_WIRE_API=responses` (default) or `chat` | `CODEX_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` |
 | `opencode` | `LITELLM_BASE_URL` + `LITELLM_API_KEY` | `OPENCODE_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` |
 | `fake` | only with `VIGILO_DEV_MODE=true`; deterministic, for tests and E2E | `fake-explorer` |
+
+### Daybreak (white-box Codex and grey-box Responses)
+
+Set `CODEX_CYBER_ACCESS_PROGRAM` in the repo-root `.env`, which is loaded by the API
+and both workers. Supported values are `standard`, `daybreak_blue`, and `daybreak_red`.
+Leaving it unset preserves provider defaults; it does **not** guarantee Daybreak is off.
+An explicit value requires `CODEX_WIRE_API=responses`; invalid values and Chat-mode
+combinations are rejected rather than silently ignored.
+
+For example, for an approved Blue project:
+
+```dotenv
+VIGILO_EXECUTOR=codex
+CODEX_BASE_URL=https://api.openai.com/v1
+CODEX_WIRE_API=responses
+CODEX_CYBER_ACCESS_PROGRAM=daybreak_blue
+CODEX_SMALL_MODEL=gpt-6-sol
+CODEX_MEDIUM_MODEL=gpt-6-sol
+CODEX_LARGE_MODEL=gpt-6-sol
+```
+
+Use `CODEX_API_KEY` from an approved **non-default API project** with Daybreak enabled.
+ChatGPT sign-in access or `/daybreak` on a laptop does not configure the workers.
+Daybreak is only for approved internal, authorized security work, not customer-facing
+or third-party access. Enabling this setting does not grant OpenAI approval.
+
+- **White-box:** the worker image pins Codex CLI 0.167.0. The generated
+  `$CODEX_HOME/config.toml` sets top-level `daybreak = true` for either Daybreak value,
+  or `false` for `standard`. Codex selects the model's supported Blue/Red program from
+  its catalog; the setting is a toggle, not a way to force an incompatible tier.
+  The custom `vigilo` provider also enables `requires_openai_auth` and
+  `capabilities.cyber_access_programs` (including for explicit `standard`)
+  and defaults `model_catalog_url` to `https://chatgpt.com/backend-api/codex/models`.
+  If `CODEX_API_KEY` is a gateway credential rather than an OpenAI project key, set
+  `CODEX_MODEL_CATALOG_URL` to a gateway route that authenticates it and forwards the
+  catalog lookup using an approved OpenAI project key. Inference working alone does
+  not prove that catalog discovery or Daybreak works.
+- **Grey-box:** every Responses request includes the exact
+  `access_programs: {"cyber": "<selected value>"}`, including structured-output
+  fallback requests. Access errors are surfaced, never retried with Daybreak removed.
+
+Rebuild and recreate `worker` to pick up the CLI upgrade, and recreate `api` and
+`greybox-worker` to load the environment. Keep your usual Compose files and profiles.
+Check saved admin/repository model overrides and each grey-box target's model too.
+All selected models must support the requested program. In particular, GPT-6 Sol uses
+`daybreak_blue` even for Red-approved projects; GPT-6.1 Terra and newer models require
+explicit request selection and may require Red approval even with `daybreak_blue`.
+
+For an API verification, send a request with the same project key, model, and explicit
+program and inspect the returned `access_programs.cyber` when available. A successful
+request alone, or Codex appearing as "available" in Vigilo, is not confirmation of
+reduced refusals. See [OpenAI's Daybreak API guide](https://developers.openai.com/api/docs/guides/daybreak)
+and [Codex CLI setup](https://help.openai.com/en/articles/20001607-customer-guide-using-daybreak-in-codex-cli).
 
 **`CODEX_TLS_BRIDGE`** (default `false`, white-box worker). Some model endpoints drop the TLS handshake of the Codex CLI (its Rust TLS stack offers post-quantum/X25519 key shares only), so every scan fails with `stream disconnected before completion: error sending request`. With `CODEX_TLS_BRIDGE=true` the worker entrypoint starts `src/ai/tls_bridge.py`: the CLI talks plain HTTP to `127.0.0.1:${CODEX_TLS_BRIDGE_PORT:-18443}` inside the container, and the bridge forwards to `CODEX_BASE_URL` over TLS with OpenSSL (verification on; key exchange pinned to P-256 if the handshake is rejected). It listens on loopback only and forwards only to that one endpoint.
 

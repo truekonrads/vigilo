@@ -3,6 +3,7 @@
 model = "${CODEX_MEDIUM_MODEL}"
 model_provider = "vigilo"
 model_reasoning_effort = "${CODEX_REASONING_EFFORT}"
+${CODEX_DAYBREAK_SETTING}
 
 [model_providers.vigilo]
 name = "Vigilo OpenAI-compatible"

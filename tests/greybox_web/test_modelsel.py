@@ -57,6 +57,22 @@ def test_opencode_litellm_strips_prefix():
     assert b.available and all("/" not in x for x in b.models)
 
 
+@pytest.mark.parametrize("program", ["", "standard", "daybreak_blue", "daybreak_red"])
+def test_codex_access_program(program):
+    b = by_id({"CODEX_API_KEY": "k", "CODEX_CYBER_ACCESS_PROGRAM": program})["codex"]
+    assert b.available
+    assert b.credentials.cyber_access_program == program
+
+
+@pytest.mark.parametrize("program,wire", [("blue", "responses"), ("daybreak_blue", "chat"),
+                                          ("standard", "chat")])
+def test_codex_invalid_access_program_is_unavailable(program, wire):
+    b = by_id({"CODEX_API_KEY": "k", "CODEX_CYBER_ACCESS_PROGRAM": program,
+               "CODEX_WIRE_API": wire})["codex"]
+    assert not b.available
+    assert "CODEX_CYBER_ACCESS_PROGRAM" in b.reason
+
+
 def test_fake_only_in_dev_mode_and_default_prefers_real():
     assert "fake" not in by_id({}, dev=False)
     assert m.default_choice({}, True) == ("fake", "fake-explorer")

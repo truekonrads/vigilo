@@ -430,12 +430,14 @@ class OpenAIResponsesClient(ModelClient):
 
     def __init__(self, *, base_url: str, api_key: str = "", model: str = "",
                  timeout_s: float = 60.0,
+                 cyber_access_program: str = "",
                  transport: httpx.AsyncBaseTransport | None = None) -> None:
         super().__init__(model=model or OPENAI_DEFAULT_MODEL, timeout_s=timeout_s,
                          transport=transport)
         base = (base_url or OPENAI_DEFAULT_BASE).rstrip("/")
         self.responses_url = base + ("" if base.endswith("/v1") else "/v1") + "/responses"
         self.api_key = api_key
+        self.cyber_access_program = cyber_access_program
 
     async def _call(self, system: str, user: str, max_output_tokens: int,
                     schema: dict[str, Any] | None) -> ModelReply:
@@ -446,6 +448,8 @@ class OpenAIResponsesClient(ModelClient):
             headers["authorization"] = f"Bearer {self.api_key}"
         body: dict[str, Any] = {"model": self.model, "instructions": system,
                                 "input": user, "max_output_tokens": max_output_tokens}
+        if self.cyber_access_program:
+            body["access_programs"] = {"cyber": self.cyber_access_program}
         if schema is not None:
             body["text"] = {"format": {"type": "json_schema",
                                        "name": PROPOSAL_TOOL_NAME, "schema": schema,
@@ -518,6 +522,7 @@ class FakeClient(ModelClient):
 
 def build_client(protocol: str, *, base_url: str = "", api_key: str = "",
                  model: str = "", timeout_s: float | None = None,
+                 cyber_access_program: str = "",
                  transport: httpx.AsyncBaseTransport | None = None) -> ModelClient:
     """The client for one wire protocol ("anthropic" | "openai" | "fake") with the
     given endpoint, key and model (as resolved by ``modelsel.resolve_model``).
@@ -542,7 +547,7 @@ def build_client(protocol: str, *, base_url: str = "", api_key: str = "",
             raise AgentUnavailable("openai-responses backend configured but no base URL")
         client = OpenAIResponsesClient(
             base_url=base_url, api_key=api_key, model=model, timeout_s=timeout,
-            transport=transport)
+            cyber_access_program=cyber_access_program, transport=transport)
     elif protocol == "fake":
         # The default fake is a knowledge-reactive model (fake.py); tests inject
         # their own responder or client.

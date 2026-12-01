@@ -69,7 +69,7 @@ RUN gem install addressable -v 2.8.9
 # scripts by default, so its postinstall (which downloads the native binary)
 # won't run otherwise, leaving a stub that fails with "Exec format error".
 RUN npm install -g --allow-scripts=@anthropic-ai/claude-code \
-    @anthropic-ai/claude-code @openai/codex@0.142.5 @playwright/cli@0.1.1
+    @anthropic-ai/claude-code @openai/codex@0.167.0 @playwright/cli@0.1.1
 # The playwright-cli skill must live under EACH CLI's own skill-discovery path,
 # else the executor not matching the install path never sees it and falls back
 # to raw HTTP. Claude scans /tmp/.claude/skills; Codex scans $CODEX_HOME/skills

@@ -932,7 +932,8 @@ class RunSupervisor:
         except ModelSelectionError as exc:
             raise AgentUnavailable(str(exc) or NO_MODEL_MESSAGE) from None
         return build_client(creds.protocol, base_url=creds.base_url,
-                            api_key=creds.api_key, model=model)
+                            api_key=creds.api_key, model=model,
+                            cyber_access_program=creds.cyber_access_program)
 
     async def _maybe_start_explorer(self) -> None:
         """Start the exploration agent: the only proposer. No model -> the run fails

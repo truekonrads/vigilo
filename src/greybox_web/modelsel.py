@@ -36,6 +36,7 @@ class Credentials:
     protocol: str
     base_url: str = ""
     api_key: str = field(default="", repr=False)
+    cyber_access_program: str = ""
 
 
 @dataclass(frozen=True)
@@ -123,9 +124,17 @@ def _codex(env: Mapping[str, str]) -> Backend:
         return Backend("codex", label, False,
                        "set CODEX_API_KEY (and CODEX_BASE_URL for a gateway)", models)
     wire = (_g(env, "CODEX_WIRE_API") or "responses").lower()
+    cyber = _g(env, "CODEX_CYBER_ACCESS_PROGRAM")
+    if cyber not in ("", "standard", "daybreak_blue", "daybreak_red"):
+        return Backend("codex", label, False,
+                       "CODEX_CYBER_ACCESS_PROGRAM must be standard, daybreak_blue or daybreak_red",
+                       models)
+    if cyber and wire != "responses":
+        return Backend("codex", label, False,
+                       "CODEX_CYBER_ACCESS_PROGRAM requires CODEX_WIRE_API=responses", models)
     protocol = OPENAI_CHAT if wire == "chat" else OPENAI_RESPONSES
     return Backend("codex", label, True, "", models, Credentials(
-        protocol, _g(env, "CODEX_BASE_URL") or OPENAI_DEFAULT_BASE, key))
+        protocol, _g(env, "CODEX_BASE_URL") or OPENAI_DEFAULT_BASE, key, cyber))
 
 
 def _opencode(env: Mapping[str, str]) -> Backend:

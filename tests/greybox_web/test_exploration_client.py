@@ -174,6 +174,40 @@ def _responses_transport(reply: dict, status: int = 200) -> httpx.MockTransport:
     return httpx.MockTransport(handler)
 
 
+@pytest.mark.parametrize("program", ["", "standard", "daybreak_blue", "daybreak_red"])
+async def test_responses_access_program_survives_structured_fallback(program):
+    from src.greybox_web.modelsel import resolve_model
+
+    class Run:
+        model_backend, model = "codex", "gpt-6-sol"
+
+    resolved = resolve_model(Run, {"CODEX_API_KEY": "k", "CODEX_MEDIUM_MODEL": "gpt-6-sol",
+                                   "CODEX_CYBER_ACCESS_PROGRAM": program}, False)
+    bodies = []
+
+    async def handler(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        if program:
+            assert body["access_programs"] == {"cyber": program}
+        else:
+            assert "access_programs" not in body
+        if "text" in body:
+            return httpx.Response(400, json={"error": "json_schema unsupported"})
+        return httpx.Response(200, json={"output_text": "patch validated"})
+
+    creds = resolved.credentials
+    c = build_client(creds.protocol, base_url=creds.base_url, api_key=creds.api_key,
+                     model=resolved.model, cyber_access_program=creds.cyber_access_program,
+                     transport=httpx.MockTransport(handler))
+    try:
+        reply = await c.complete("sys", "usr", schema={"type": "object"})
+        assert reply.text == "patch validated"
+        assert len(bodies) == 2
+    finally:
+        await c.aclose()
+
+
 async def test_openai_responses_output_items():
     c = build_client("openai-responses", base_url="http://gw.local/v1", api_key="k-789",
                      model="gpt-x", timeout_s=5, transport=_responses_transport({
