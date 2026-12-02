@@ -75,13 +75,17 @@ export function LoginValidationDialog({
         {result && (
           <div className="mt-3 text-sm" role="status">
             <p className={result.ok ? "font-medium text-emerald-700" : "font-medium text-severity-critical"}>
-              {result.ok ? "All selected accounts established a session." : "One or more accounts could not establish a session."}
+              {result.ok ? "All selected accounts reached the application." : "Application access was not verified for every account."}
             </p>
             <ul className="mt-2 space-y-1">
               {result.accounts.map((account, index) => (
                 <li key={`${account.label}-${index}`}>
-                  {account.label}: {account.established ? "Session established" : "Session not established"}
-                  <span className="block text-xs text-slate">{account.detail} · {account.requests} requests · {formatDuration(account.elapsed_ms / 1000)}</span>
+                  {account.label}: {account.application_verified ? "Authenticated app access verified" :
+                    account.success_url_reached ? "Successful login page reached" :
+                    account.established ? "Session captured; application unverified" : "Session not established"}
+                  {account.success_text_matched !== null &&
+                    <span className="block text-xs text-slate">Expected text: {account.success_text_matched ? "matched" : "not found"}</span>}
+                  <span className="block text-xs text-slate">{account.probe_detail || account.detail} · {account.requests} requests · {formatDuration(account.elapsed_ms / 1000)}</span>
                 </li>
               ))}
             </ul>

@@ -102,7 +102,10 @@ check is still a gap. At most one re-examination per negative direction.
 - MAXIMUM DEPTH (provided accounts): when the knowledge's run section lists \
 accounts, you are an attacker WITH WORKING CREDENTIALS. Log in as every account \
 (auth.login — the credentials are the operator's; never guess, never extract, \
-never echo them), then re-walk the application as each identity: what does this user \
+never echo them), then re-walk the application as each identity. If run.success_url \
+is set, visit it with each named session before guessing other routes; use it as the \
+session freshness probe when recovery is needed. If run.success_text_regex is set, \
+the rendered page must also match it. What does this user \
 see that another should not? Every object-shaped URL you find (paths naming one \
 object: /api/notes/7, /users/<id>) deserves authz.object — it fetches the object as \
 anonymous AND as every established session and reports who can read what. Shared \

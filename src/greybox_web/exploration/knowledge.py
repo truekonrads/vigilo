@@ -638,6 +638,8 @@ async def build(session: AsyncSession, run_id: uuid.UUID,
     k: dict[str, Any] = {
         "run": {
             "base_url": run.base_url,
+            "success_url": run.success_url,
+            "success_text_regex": run.success_text_regex,
             "objective": _clip((target.description if target else None)
                                or f"Assess {run.base_url} within the authorised scope",
                                600),

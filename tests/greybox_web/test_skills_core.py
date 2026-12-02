@@ -148,6 +148,19 @@ def test_authenticated_app_visit_overrides_historical_anon_idp_block():
     assert all("Everything behind the login" not in x for x in verdict.limitations)
 
 
+def test_authenticated_coverage_requires_a_differential_application_response():
+    api = "https://api.example.test/v2/authorization/me"
+    public = "https://app.example.test/thorns/dashboard"
+    idp = "https://iam.example.test/realms/x/protocol/openid-connect/token"
+    exchanges = [
+        (api, "anon", 401), (api, "normal", 200),
+        (public, "anon", 200), (public, "admin", 200),
+        (idp, "anon", 401), (idp, "admin", 200),
+    ]
+    assert authboundary.verified_account_requests(
+        exchanges, {"normal", "admin"}) == {"normal"}
+
+
 def test_coverage_distinguishes_unfinished_blocked_and_unauthorised():
     def verdict(items):
         return coverage.assess(coverage.CoverageInput(

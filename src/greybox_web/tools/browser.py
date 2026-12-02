@@ -402,6 +402,11 @@ def _handler(ctx: ToolContext, call: _Call, guard_session: str | None,
                 and not _is_idp_url(url, scope)):
             auth_capture["successful_requests"] = (
                 auth_capture.get("successful_requests", 0) + 1)
+            if (req.method == "GET" and req.resource_type in ("xhr", "fetch")
+                    and not urlsplit(url).query):
+                urls = auth_capture.setdefault("successful_app_urls", [])
+                if len(urls) < 3 and _clean_url(url) not in urls:
+                    urls.append(_clean_url(url))
         location = resp.header("location") if 300 <= resp.status < 400 else None
         if location:
             target = urljoin(url, location.strip())
@@ -807,6 +812,10 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
         return ToolResult(summary=f"browser login for {label}: browser unavailable",
                           counts={"established": 0})
     redaction.register_secret(str(secret["password"]))
+    # A repeat login can open an already-authenticated browser context. If no
+    # password form appears, this attempt has not disproved the existing session.
+    # Keep it for subsequent tools (or an explicit session freshness check).
+    had_session = label in {s.get("label") for s in ctx.http.sessions()}
     call = _Call()
     capture: dict[str, Any] = {"label": label, "enabled": False}
     page, identity = await _page(ctx, call, login_identity=label,
@@ -862,7 +871,9 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
                                     or (returned_to_app and bool(oidc_bearer))) and
                                    label in {s.get("label") for s in ctx.http.sessions()})
                     if established:
-                        reason = "browser session established"
+                        reason = ("browser session established" if
+                                  capture.get("successful_requests", 0) > 0 else
+                                  "OIDC token captured; application access unverified")
         return ToolResult(
             summary=f"browser login for {label}: {reason}",
             counts={"requests": len(call.requests),
@@ -873,11 +884,14 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
                 url=start, exchange_ids=call.exchange_ids[:20],
                 facts={"account": label, "method": "browser",
                        "established": established,
+                       "app_requests_succeeded": bool(capture.get("successful_requests", 0)),
+                       "successful_app_requests": int(capture.get("successful_requests", 0)),
+                       "successful_app_urls": capture.get("successful_app_urls", []),
                        "final_host": urlsplit(page.url).hostname,
                        "blocked": len(call.blocked)})])
     finally:
         await _close_page(page, ctx, identity)
-        if not established:
+        if not established and not had_session:
             ctx.http.discard_session(label)
             ctx.http.forget_jar(label)
             await session_for(ctx).discard(label)
@@ -893,6 +907,7 @@ async def visit(ctx: ToolContext) -> ToolResult:
     call = _Call()
     started = time.monotonic()
     page, identity = await _page(ctx, call)
+    extra = None
     try:
         error = None
         try:
@@ -904,10 +919,22 @@ async def visit(ctx: ToolContext) -> ToolResult:
             await _settle(page, int(ctx.params.get("wait_ms") or 1200))
         await _protect_jar(page, ctx, identity)
         snap = await _snapshot(page)
+        pattern = str(ctx.params.get("expected_text_regex") or "")
+        if pattern:
+            import regex
+            try:
+                extra = {"expected_text_matched": bool(regex.search(
+                    pattern, str(snap.get("text") or "")[:MAX_TEXT], timeout=0.05))}
+            except TimeoutError:
+                extra = {"expected_text_matched": False,
+                         "expected_text_error": "match timed out"}
+            except regex.error:
+                extra = {"expected_text_matched": False,
+                         "expected_text_error": "invalid pattern"}
     finally:
         await _close_page(page, ctx, identity)
     return _result(ctx, "browser.visit", url, call, snap, identity,
-                   {"error": error} if error else None, started)
+                   {**(extra or {}), **({"error": error} if error else {})}, started)
 
 
 async def act(ctx: ToolContext) -> ToolResult:

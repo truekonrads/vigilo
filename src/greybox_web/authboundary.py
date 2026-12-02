@@ -79,6 +79,19 @@ def looks_like_identity_provider(url: str) -> bool:
     return any(frag in path for frag in IDP_PATHS)
 
 
+def verified_account_requests(
+    exchanges: list[tuple[str, str | None, int | None]],
+    labels: set[str],
+) -> set[str]:
+    """Accounts with a successful URL that anonymous traffic was denied."""
+    denied = {url for url, identity, status in exchanges
+              if identity == "anon" and status in (401, 403)
+              and not looks_like_identity_provider(url)}
+    return {identity for url, identity, status in exchanges
+            if identity in labels and status is not None and 200 <= status < 300
+            and url in denied and not looks_like_identity_provider(url)}
+
+
 def body_is_idp_page(body: str | None) -> str | None:
     """Which marker says this body is an identity-provider page (None if none)."""
     for rx in IDP_MARKERS:

@@ -59,6 +59,8 @@ export function TargetDetail() {
   const [pfBusy, setPfBusy] = useState(false);
   const [pfError, setPfError] = useState<string | null>(null);
   const [loginScreen, setLoginScreen] = useState("");
+  const [loginSuccessUrl, setLoginSuccessUrl] = useState("");
+  const [loginSuccessTextRegex, setLoginSuccessTextRegex] = useState("");
   const [loginResult, setLoginResult] = useState<LoginValidationResponse | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -71,7 +73,10 @@ export function TargetDetail() {
 
   const load = useCallback(async () => {
     try {
-      setTarget(await greyboxApi.target(id));
+      const loaded = await greyboxApi.target(id);
+      setTarget(loaded);
+      setLoginSuccessUrl(loaded.success_url || "");
+      setLoginSuccessTextRegex(loaded.success_text_regex || "");
       setLoadError(null);
     } catch (e) {
       setLoadError({
@@ -147,9 +152,18 @@ export function TargetDetail() {
       await greyboxApi.validateLoginStream(target.id, {
         authorization_confirmed: true,
         ...(loginScreen.trim() ? { login_url: loginScreen.trim() } : {}),
+        ...(loginSuccessUrl.trim() ? { success_url: loginSuccessUrl.trim() } : {}),
+        success_text_regex: loginSuccessTextRegex.trim(),
       }, (event) => {
         if (event.kind === "progress") setLoginSteps((steps) => [...steps, event]);
-        if (event.kind === "done") setLoginResult(event.result);
+        if (event.kind === "done") {
+          setLoginResult(event.result);
+          if (event.result.ok && event.result.success_url) {
+            setTarget((current) => current ? { ...current,
+              success_url: event.result.success_url,
+              success_text_regex: event.result.success_text_regex } : current);
+          }
+        }
       }, controller.signal);
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -396,6 +410,14 @@ export function TargetDetail() {
                     <input id={`${tabsId}-login-screen`} className="field mono" value={loginScreen}
                       onChange={(e) => setLoginScreen(e.target.value)} placeholder={target.base_url} />
                     <p className="mt-1 text-xs text-slate">Leave blank to use each account's configured sign-in URL or the target base URL. Relative paths are allowed.</p>
+                    <label htmlFor={`${tabsId}-login-success`} className="mb-1 mt-3 block text-sm">Successful login URL (optional)</label>
+                    <input id={`${tabsId}-login-success`} className="field mono" value={loginSuccessUrl}
+                      onChange={(e) => setLoginSuccessUrl(e.target.value)} placeholder="/thorns/dashboard" />
+                    <p className="mt-1 text-xs text-slate">Vigilo checks this page with each signed-in account. A confirmed URL is saved as a starting point and session check for future scans. Relative paths are allowed.</p>
+                    <label htmlFor={`${tabsId}-login-pattern`} className="mb-1 mt-3 block text-sm">Expected page text regex (optional)</label>
+                    <input id={`${tabsId}-login-pattern`} className="field mono" value={loginSuccessTextRegex}
+                      onChange={(e) => setLoginSuccessTextRegex(e.target.value)} placeholder="Welcome|Dashboard" />
+                    <p className="mt-1 text-xs text-slate">Matched against rendered visible text on the successful login page. A match adds confidence but does not replace the session check.</p>
                     <button type="button" className="btn-ghost mt-3 disabled:opacity-60"
                       disabled={!authorized || loginBusy || !!active || !target.accounts?.length}
                       onClick={checkLogin}>

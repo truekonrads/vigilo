@@ -22,7 +22,7 @@ const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
 async function streamLoginValidation(
   targetId: string,
-  body: { authorization_confirmed: boolean; login_url?: string },
+  body: { authorization_confirmed: boolean; login_url?: string; success_url?: string; success_text_regex?: string },
   onEvent: (event: LoginValidationEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -85,7 +85,7 @@ export const greyboxApi = {
 
   preflight: (targetId: string) =>
     request<PreflightResult>(`/greybox/targets/${encodeURIComponent(targetId)}/preflight`, { method: "POST" }),
-  validateLogin: (targetId: string, body: { authorization_confirmed: boolean; login_url?: string }) =>
+  validateLogin: (targetId: string, body: { authorization_confirmed: boolean; login_url?: string; success_url?: string; success_text_regex?: string }) =>
     request<LoginValidationResponse>(`/greybox/targets/${encodeURIComponent(targetId)}/validate-login`, { method: "POST", ...json(body) }),
   validateLoginStream: streamLoginValidation,
 

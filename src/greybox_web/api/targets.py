@@ -8,6 +8,7 @@ import asyncio
 import json
 import time
 import uuid
+import regex
 from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import urljoin
@@ -264,7 +265,9 @@ async def to_reads(session: AsyncSession, targets: list[GreyboxTarget]) -> list[
         lr = last.get(t.id)
         out.append(TargetRead(
             id=t.id, owner_id=t.owner_id, name=t.name, description=t.description,
-            base_url=t.base_url, scope=ScopePolicyOut(**policy.to_dict()),
+            base_url=t.base_url, success_url=t.success_url,
+            success_text_regex=t.success_text_regex,
+            scope=ScopePolicyOut(**policy.to_dict()),
             scope_summary=policy.summary(),
             limits=stored_limits(t.limits),
             checks=gb_checks.resolve_checks(t.checks, policy.allow_auth_testing),
@@ -505,6 +508,9 @@ async def update_target(
     target.description = n.description
     target.base_url = n.base_url
     target.scope = n.scope.model_dump()
+    if target.success_url and not ev.policy.check_url(target.success_url).allowed:
+        target.success_url = None
+        target.success_text_regex = None
     target.limits = n.limits.model_dump()
     target.checks = n.checks
     if sent & {"model", "model_backend"}:
@@ -668,6 +674,23 @@ async def _validate_target_login(
     if not account_ids or len(account_ids) > 8:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                             "Select one to eight test accounts on this target")
+    success_url = (urljoin(target.base_url, payload.success_url or target.success_url)
+                   if payload.success_url or target.success_url else None)
+    success_text_regex = (payload.success_text_regex
+                          if "success_text_regex" in payload.model_fields_set
+                          else target.success_text_regex)
+    if success_text_regex and not success_url:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "A successful login URL is required for the text pattern")
+    if success_text_regex:
+        try:
+            regex.compile(success_text_regex)
+        except regex.error:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "The successful login text pattern is invalid") from None
+    if success_url and not scope.check_url(success_url).allowed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "The successful login URL is outside the target scope")
 
     # Resolve every start URL against the target, then check the exact stored
     # scope before loading a browser or sending any credential.
@@ -713,15 +736,27 @@ async def _validate_target_login(
                 progress("account", "Starting login check", label)
             result = await check_account(
                 base_url=base_url, login_url=start_url, scope=scope, limits=limits,
-                label=label, secret=secret, proxy=proxy,
+                label=label, secret=secret, success_url=success_url,
+                success_text_regex=success_text_regex, proxy=proxy,
                 progress=(lambda stage, message, account=label:
                           progress(stage, message, account)) if progress else None)
             results.append(result)
             if progress:
                 progress("account_result", result.detail, label)
+        ok = all(item.established and item.application_verified and
+                 (item.success_url_reached if success_url else True) and
+                 (item.success_text_matched if success_text_regex else True)
+                 for item in results)
+        if ok and success_url:
+            # A confirmed page becomes a repeatable session probe and a scan seed.
+            target.success_url = success_url
+            target.success_text_regex = success_text_regex
+            await session.commit()
         return LoginValidationResponse(
-            ok=all(item.established for item in results),
+            ok=ok,
             login_url=urljoin(base_url, payload.login_url) if payload.login_url else None,
+            success_url=success_url,
+            success_text_regex=success_text_regex,
             accounts=results, elapsed_ms=int((time.monotonic() - started) * 1000))
     finally:
         _LOGIN_CHECK_ACTIVE.discard(target_id)

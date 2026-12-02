@@ -160,7 +160,12 @@ async def start_run(session: AsyncSession, *, target: GreyboxTarget,
     run = GreyboxRun(
         id=uuid.uuid4(), target_id=target.id,
         model_backend=chosen.backend, model=chosen.model, owner_id=owner, status=GB_QUEUED,
-        base_url=target.base_url, scope=_run_scope(target), limits=limits,
+        base_url=target.base_url,
+        success_url=(target.success_url if target.success_url and
+                     policy.check_url(target.success_url).allowed else None),
+        success_text_regex=(target.success_text_regex if target.success_url and
+                            policy.check_url(target.success_url).allowed else None),
+        scope=_run_scope(target), limits=limits,
         checks=checks, credential_id=target.credential_id,
         account_ids=list(target.account_ids or []),
         egress_proxy=egress_proxy, idempotency_key=idempotency_key, initiated_by=user_id)

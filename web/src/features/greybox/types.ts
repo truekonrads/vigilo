@@ -137,6 +137,8 @@ export interface TargetRead {
   name: string;
   description: string | null;
   base_url: string;
+  success_url?: string | null;
+  success_text_regex?: string | null;
   scope: ScopePolicy;
   scope_summary: string[];
   limits: Limits;
@@ -158,10 +160,16 @@ export interface TargetRead {
 export interface LoginValidationResponse {
   ok: boolean;
   login_url: string | null;
+  success_url: string | null;
+  success_text_regex: string | null;
   elapsed_ms: number;
   accounts: {
     label: string;
     established: boolean;
+    application_verified: boolean;
+    success_url_reached: boolean | null;
+    success_text_matched: boolean | null;
+    probe_detail: string | null;
     detail: string;
     requests: number;
     elapsed_ms: number;

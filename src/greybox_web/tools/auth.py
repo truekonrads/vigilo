@@ -290,7 +290,9 @@ async def login(ctx: ToolContext) -> ToolResult:
     """Establish a session for one of the target's login accounts: send the login
     form, and on success register the session's cookies for every later tool of
     this run. Not a finding — an instrument (the account came from the operator)."""
-    url = ctx.params["url"]
+    # The account's configured login URL takes precedence below. A planner
+    # retry without a URL should still reach that configured login screen.
+    url = str(ctx.params.get("url") or ctx.base_url)
     label = str(ctx.params.get("account") or "")
     if not ctx.scope.allow_auth_testing:            # the narrowing still applies
         return ToolResult(
@@ -403,6 +405,7 @@ async def login(ctx: ToolContext) -> ToolResult:
 
 async def session_recover(ctx: ToolContext) -> ToolResult:
     """Check one configured identity and recover it through supported login only."""
+    from dataclasses import replace
     from src.greybox_web import session_recovery
 
     identity = str(ctx.params.get("account") or "")
@@ -413,6 +416,28 @@ async def session_recover(ctx: ToolContext) -> ToolResult:
         result = await session_recovery.recover(ctx, identity, probe_url, login_url)
     else:
         result = await session_recovery.probe(ctx, identity, probe_url)
+    if result.usable and ctx.params.get("browser_probe"):
+        from src.greybox_web.tools import browser
+        pattern = str(ctx.params.get("success_text_regex") or "")
+        visit = await browser.visit(replace(ctx, params={
+            "url": probe_url, "session": identity, "timeout_s": 10,
+            **({"expected_text_regex": pattern} if pattern else {})}))
+        facts = visit.observations[0].facts if visit.observations else {}
+        final = urlsplit(str(facts.get("final_url") or ""))
+        expected = urlsplit(probe_url)
+        page_ok = any(p.url == probe_url and p.status == 200 for p in visit.pages)
+        denied_api = any(p.data.get("api") and any(
+            status in (401, 403) for status in p.data.get("status_codes", []))
+            for p in visit.pages)
+        accepted = (final.scheme == expected.scheme and
+                    final.netloc == expected.netloc and
+                    final.path == expected.path and page_ok and not denied_api and
+                    not facts.get("auth") and
+                    not facts.get("error") and
+                    (not pattern or facts.get("expected_text_matched") is True))
+        if not accepted:
+            result = replace(result, state="unknown",
+                             reason="successful login page or expected text was not observed")
     blocked = not result.usable and not ctx.scope.allow_auth_testing
     state = "blocked" if blocked else result.state
     reason = (result.reason + "; recovery requires allow_auth_testing") \
