@@ -617,6 +617,11 @@ class GuardedHttpClient:
         self._sessions[label] = {"cookie": cookie, "authorization": authorization}
         self._identity_changed()
 
+    def discard_session(self, label: str) -> None:
+        """Remove an identity when a browser login did not complete."""
+        if self._sessions.pop(label, None) is not None:
+            self._identity_changed()
+
     # ------------------------------------------------- identity persistence
     def _identity_changed(self) -> None:
         cb = self.on_identity_change
@@ -634,6 +639,10 @@ class GuardedHttpClient:
 
     def jar(self, identity: str) -> list[dict] | None:
         return self._jars.get(identity)
+
+    def forget_jar(self, identity: str) -> None:
+        if self._jars.pop(identity, None) is not None:
+            self._identity_changed()
 
     def identity_state(self) -> tuple[dict, dict]:
         return dict(self._sessions), dict(self._jars)
@@ -999,6 +1008,9 @@ class ToolHttp:
         every later tool of the run; values only ever sent to in-scope hosts)."""
         self._client.establish_session(label, cookie, authorization)
 
+    def discard_session(self, label: str) -> None:
+        self._client.discard_session(label)
+
     def sessions(self) -> list[dict[str, Any]]:
         """All identities of this run (labels + cookie names only)."""
         return self._client.sessions()
@@ -1008,6 +1020,9 @@ class ToolHttp:
 
     def jar(self, identity: str) -> list[dict] | None:
         return self._client.jar(identity)
+
+    def forget_jar(self, identity: str) -> None:
+        self._client.forget_jar(identity)
 
     def session_cookie(self, label: str | None) -> str | None:
         """The Cookie header of one identity (``None`` = the provided cookie), for

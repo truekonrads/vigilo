@@ -222,8 +222,8 @@ export function TargetDetail() {
                 )}
                 <dl className="mt-4 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                   <div>
-                    <dt className="text-xs text-slate">Authentication</dt>
-                    <dd>{target.credential ? `Cookie: ${target.credential.label}` : "None (unauthenticated)"}</dd>
+                    <dt className="text-xs text-slate">Existing session cookie</dt>
+                    <dd>{target.credential ? `Cookie: ${target.credential.label}` : "None"}</dd>
                   </div>
                   {proxies && proxies.length > 0 && (
                     <div>

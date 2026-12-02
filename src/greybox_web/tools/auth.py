@@ -189,7 +189,7 @@ TOKEN_KEYS = ("access_token", "accessToken", "token", "id_token", "jwt",
 TOKEN_NESTS = ("data", "result", "session", "auth", "tokens")
 _HIDDEN_RE = re.compile(r"<input\b[^>]*>", re.I)
 _ATTR_RE = re.compile(r"""(\w[\w-]*)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""")
-LOGIN_BODIES = ("auto", "form", "json", "jsonrpc")
+LOGIN_BODIES = ("auto", "form", "json", "jsonrpc", "browser")
 
 
 def token_from_body(resp: HttpResponse) -> tuple[str | None, str]:
@@ -319,9 +319,16 @@ async def login(ctx: ToolContext) -> ToolResult:
     password_field = str(ctx.params.get("password_field")
                          or secret.get("password_field") or "password")
     method = str(ctx.params.get("method") or secret.get("method") or "POST").upper()
-    want = str(ctx.params.get("body") or secret.get("body") or "auto").lower()
+    # An operator-selected browser flow must not be replaced by a planner's
+    # guess at a direct form or token endpoint.
+    configured_body = str(secret.get("body") or "auto").lower()
+    want = (configured_body if configured_body != "auto" else
+            str(ctx.params.get("body") or "auto").lower())
     if want not in LOGIN_BODIES:
         want = "auto"
+    if want == "browser":
+        from src.greybox_web.tools import browser
+        return await browser.login_account(ctx, label, secret)
     path = urlsplit(url).path or "/"
     token = ctx.token()
     tried: list[str] = []

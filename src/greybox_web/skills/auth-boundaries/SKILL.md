@@ -52,6 +52,11 @@ Knowing that — and saying it — is as important as any finding.
   bearer token returned in the JSON answer (`access_token`, `token`…), which
   becomes the identity's Authorization header. Use the field names the login
   page or the observed request uses (`username`, `email`…).
+- For an account configured with `body: browser`, call `auth.login` with the
+  account label. It starts at the target or configured sign-in URL, follows only
+  in-scope redirects, submits the operator's credentials to the observed form,
+  and keeps the resulting browser session and Bearer token. Do not guess a
+  Keycloak token or login-action URL.
 - Prove each identity works: `browser.visit {url, session}` must land in the
   application (dashboard, profile), not on a login form or an identity provider.
 

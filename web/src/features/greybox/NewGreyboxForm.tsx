@@ -417,7 +417,7 @@ export function NewGreyboxForm({ config, initial }: { config: GreyboxConfig; ini
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor={`${ids}-cred`} className="mb-1 block text-sm text-slate">Authentication</label>
+          <label htmlFor={`${ids}-cred`} className="mb-1 block text-sm text-slate">Existing session cookie (optional)</label>
           <select
             id={`${ids}-cred`}
             className="field"
@@ -425,13 +425,13 @@ export function NewGreyboxForm({ config, initial }: { config: GreyboxConfig; ini
             onChange={(e) => { setCredentialId(e.target.value); touch("credential_id"); }}
             aria-describedby={`${ids}-cred-hint ${ids}-cred-err`}
           >
-            <option value="">None: test unauthenticated</option>
+            <option value="">No existing session cookie</option>
             {(cookies ?? []).map((c) => (
               <option key={c.id} value={c.id}>Cookie: {c.label}</option>
             ))}
           </select>
           <p id={`${ids}-cred-hint`} className="mt-1 text-xs text-slate">
-            {cookies && cookies.length === 0 ? "You have no session-cookie credentials yet. " : "Session cookie sent only to in-scope hosts. "}
+            {cookies && cookies.length === 0 ? "You have no session-cookie credentials yet. Selected test accounts below can still sign in. " : "Session cookie sent only to in-scope hosts. "}
             <Link to="/settings/credentials" className="text-accent hover:underline">Manage credentials</Link>
           </p>
           <FieldError id={`${ids}-cred-err`} messages={fieldErr("credential_id")} />

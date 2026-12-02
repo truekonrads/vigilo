@@ -1349,7 +1349,7 @@ class RunSupervisor:
             recorded=netproject.RecordedView(self.factory, self.run_id),
             accounts=tuple(
                 (label, s["user"], {k: s.get(k) for k in
-                 ("login_url", "user_field", "password_field", "method")})
+                 ("login_url", "user_field", "password_field", "method", "body")})
                 for label, s in self._account_secrets.items()),
             account_credentials=(lambda label, _s=self._account_secrets:
                                  _s.get(label)), inventory=inventory)

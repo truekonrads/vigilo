@@ -45,8 +45,8 @@ def parse_login_secret(plain: str | bytes) -> dict:
     if method not in ("GET", "POST"):
         raise CredentialRejected("login account method must be GET or POST")
     body = str(data.get("body") or "auto").lower()
-    if body not in ("auto", "form", "json", "jsonrpc"):
-        raise CredentialRejected("login account body must be auto, form, json or jsonrpc")
+    if body not in ("auto", "form", "json", "jsonrpc", "browser"):
+        raise CredentialRejected("login account body must be auto, form, json, jsonrpc or browser")
     return {"user": user, "password": password,
             "login_url": str(data.get("login_url") or "") or None,
             "user_field": str(data.get("user_field") or "") or None,
