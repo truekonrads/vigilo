@@ -8,7 +8,7 @@ import { greyboxApi } from "./api";
 import { NewGreyboxForm } from "./NewGreyboxForm";
 import { formatDuration, newIdempotencyKey, shortId } from "./format";
 import { RelativeTime } from "./RelativeTime";
-import { RUN_TERMINAL, type RunSummary, type TargetRead } from "./types";
+import { RUN_TERMINAL, type LoginValidationResponse, type RunSummary, type TargetRead } from "./types";
 import { NoModelNotice } from "./NewGreyboxForm";
 import { useStartRun } from "./useStartRun";
 import { useGreyboxConfig } from "./useGreyboxConfig";
@@ -57,6 +57,10 @@ export function TargetDetail() {
   const [pf, setPf] = useState<PreflightResult | null>(null);
   const [pfBusy, setPfBusy] = useState(false);
   const [pfError, setPfError] = useState<string | null>(null);
+  const [loginScreen, setLoginScreen] = useState("");
+  const [loginResult, setLoginResult] = useState<LoginValidationResponse | null>(null);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const startRun = useStartRun();
   // One idempotency key per start intent: a retry after a network error reuses it.
   const startKey = useRef(newIdempotencyKey());
@@ -121,6 +125,25 @@ export function TargetDetail() {
       setPfError(e instanceof ApiError && e.status === 429 ? "Wait a few seconds before checking again." : e instanceof Error ? e.message : "Connection check failed");
     } finally {
       setPfBusy(false);
+    }
+  }
+
+  async function checkLogin() {
+    if (!target || !authorized) return;
+    setLoginBusy(true);
+    setLoginError(null);
+    setLoginResult(null);
+    try {
+      setLoginResult(await greyboxApi.validateLogin(target.id, {
+        authorization_confirmed: true,
+        ...(loginScreen.trim() ? { login_url: loginScreen.trim() } : {}),
+      }));
+    } catch (e) {
+      setLoginError(e instanceof ApiError && e.status === 429
+        ? "A login check is already running or finished moments ago. Try again shortly."
+        : e instanceof Error ? e.message : "Login check failed");
+    } finally {
+      setLoginBusy(false);
     }
   }
 
@@ -336,6 +359,39 @@ export function TargetDetail() {
                             />
                           </>
                         )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {!configDisabled && !target.archived && (target.assessment_mode ?? "web") === "web" && (
+                  <div className="mt-4 border-t border-line pt-4">
+                    <h3 className="mb-1 text-sm font-semibold">Validate login only</h3>
+                    <p className="mb-3 text-xs text-slate">Tests the selected accounts within this target's scope. No analysis run or model call is started.</p>
+                    <label htmlFor={`${tabsId}-login-screen`} className="mb-1 block text-sm">Login screen URL (optional)</label>
+                    <input id={`${tabsId}-login-screen`} className="field mono" value={loginScreen}
+                      onChange={(e) => setLoginScreen(e.target.value)} placeholder={target.base_url} />
+                    <p className="mt-1 text-xs text-slate">Leave blank to use each account's configured sign-in URL or the target base URL. Relative paths are allowed.</p>
+                    <button type="button" className="btn-ghost mt-3 disabled:opacity-60"
+                      disabled={!authorized || loginBusy || !!active || !target.accounts?.length}
+                      onClick={checkLogin}>
+                      {loginBusy ? "Checking logins…" : "Validate login"}
+                    </button>
+                    {!target.accounts?.length && <p className="mt-2 text-xs text-slate">Select test accounts in the Edit tab first.</p>}
+                    {!authorized && <p className="mt-2 text-xs text-slate">Confirm authorisation above to validate login.</p>}
+                    {loginError && <p role="alert" className="mt-2 text-sm text-severity-critical">{loginError}</p>}
+                    {loginResult && (
+                      <div role="status" className="mt-3 text-sm">
+                        <p className="font-medium">{loginResult.ok ? "All selected accounts established a session." : "Some accounts could not establish a session."}</p>
+                        <ul className="mt-2 space-y-2">
+                          {loginResult.accounts.map((account) => (
+                            <li key={account.label} className="rounded-md border border-line p-2">
+                              <span className={account.established ? "text-emerald-700" : "text-severity-critical"}>
+                                {account.label}: {account.established ? "Session established" : "Session not established"}
+                              </span>
+                              <span className="block text-xs text-slate">{account.detail} · {account.requests} requests · {formatDuration(account.elapsed_ms / 1000)}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     )}
                   </div>

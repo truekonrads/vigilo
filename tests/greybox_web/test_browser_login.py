@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import time
+import json
 
 import pytest
 from starlette.applications import Starlette
@@ -14,6 +15,7 @@ from src.greybox_web.netguard import Budget, GuardedHttpClient, NetPolicy
 from src.greybox_web.scope import PolicyContext, build_scope
 from src.greybox_web.tools import ToolContext, auth, browser
 from src.webapi.credential_guard import parse_login_secret
+from tests.greybox_web.conftest import create_target, h, other_user_token
 
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(not browser.available(),
               reason="Playwright is not installed")]
@@ -103,3 +105,59 @@ async def test_browser_login_establishes_only_a_valid_identity(oidc_app,
     finally:
         await browser.close_run(ctx.run_id)
         await client.aclose()
+
+
+async def test_login_validation_api_is_scoped_and_creates_no_run(
+        oidc_app, client, user_token, session_maker):
+    credential = await client.post("/credentials", headers=h(user_token), json={
+        "kind": "login_account", "label": "tester",
+        "secret": json.dumps({"user": "tester", "password": "test-password",
+                              "body": "browser"})})
+    assert credential.status_code == 201, credential.text
+    target = await create_target(client, user_token, base_url=oidc_app,
+                                 account_ids=[credential.json()["id"]])
+    endpoint = f"/greybox/targets/{target['id']}/validate-login"
+
+    no_confirmation = await client.post(endpoint, headers=h(user_token), json={})
+    assert no_confirmation.status_code == 422
+    out_of_scope = await client.post(endpoint, headers=h(user_token), json={
+        "authorization_confirmed": True,
+        "login_url": "https://outside.example/login"})
+    assert out_of_scope.status_code == 422
+    outsider = await other_user_token(client, session_maker)
+    denied = await client.post(endpoint, headers=h(outsider), json={
+        "authorization_confirmed": True})
+    assert denied.status_code == 404
+    no_accounts = await create_target(client, user_token, base_url=oidc_app)
+    missing = await client.post(
+        f"/greybox/targets/{no_accounts['id']}/validate-login",
+        headers=h(user_token), json={"authorization_confirmed": True})
+    assert missing.status_code == 422
+    auth_disabled = await create_target(
+        client, user_token, base_url=oidc_app,
+        scope={"allow_auth_testing": False},
+        account_ids=[credential.json()["id"]])
+    blocked = await client.post(
+        f"/greybox/targets/{auth_disabled['id']}/validate-login",
+        headers=h(user_token), json={"authorization_confirmed": True})
+    assert blocked.status_code == 409
+
+    response = await client.post(endpoint, headers=h(user_token), json={
+        "authorization_confirmed": True, "login_url": "/auth"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is True
+    assert body["accounts"][0]["label"] == "tester"
+    assert body["accounts"][0]["established"] is True
+    assert body["accounts"][0]["requests"] > 0
+    assert "test-password" not in response.text
+    assert TOKEN not in response.text
+    repeat = await client.post(endpoint, headers=h(user_token), json={
+        "authorization_confirmed": True})
+    assert repeat.status_code == 429
+
+    from sqlalchemy import func, select
+    from src.greybox_web.models import GreyboxRun, GreyboxHttpExchange
+    async with session_maker() as db:
+        assert await db.scalar(select(func.count()).select_from(GreyboxRun)) == 0
+        assert await db.scalar(select(func.count()).select_from(GreyboxHttpExchange)) == 0

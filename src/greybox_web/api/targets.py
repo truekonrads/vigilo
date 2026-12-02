@@ -4,9 +4,11 @@
 """
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urljoin
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -34,6 +36,8 @@ from src.greybox_web.schemas import (
     CredentialRef,
     LastRun,
     PreflightResult,
+    LoginValidationRequest,
+    LoginValidationResponse,
     ScopePolicyOut,
     TargetCreate,
     TargetNormalized,
@@ -61,6 +65,9 @@ router = APIRouter(prefix="/greybox", tags=["greybox"])
 # In-process preflight rate limit: one call per target per 5 s.
 _PREFLIGHT_AT: dict[uuid.UUID, float] = {}
 PREFLIGHT_INTERVAL_S = 5.0
+_LOGIN_CHECK_AT: dict[uuid.UUID, float] = {}
+_LOGIN_CHECK_ACTIVE: set[uuid.UUID] = set()
+LOGIN_CHECK_INTERVAL_S = 10.0
 
 
 # ------------------------------------------------------------------- evaluation
@@ -621,3 +628,79 @@ async def preflight_target(
         result = result.model_copy(
             update={"elapsed_ms": int((_time.monotonic() - started) * 1000)})
     return result
+
+
+@router.post("/targets/{target_id}/validate-login", response_model=LoginValidationResponse)
+async def validate_target_login(
+    target_id: uuid.UUID,
+    payload: LoginValidationRequest,
+    user: User = Depends(current_active_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> LoginValidationResponse:
+    """Check selected accounts without starting an assessment or persisting traffic."""
+    from src.greybox_web.login_validation import check_account
+
+    target = await get_target_or_404(session, user, target_id)
+    if not payload.authorization_confirmed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Confirm authorization to test this target")
+    if target.archived or modes.normalise_mode(target.assessment_mode) != modes.WEB:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Login validation needs an active web target")
+    scope = ScopePolicy.from_dict(target.scope)
+    if not scope.allow_auth_testing:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            "Authentication testing is disabled for this target")
+    account_ids = list(target.account_ids or [])
+    if not account_ids or len(account_ids) > 8:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Select one to eight test accounts on this target")
+
+    # Resolve every start URL against the target, then check the exact stored
+    # scope before loading a browser or sending any credential.
+    accounts: list[tuple[str, dict, str]] = []
+    for raw_id in account_ids:
+        try:
+            cred = await session.get(Credential, uuid.UUID(str(raw_id)))
+            secret = validate_login_credential(cred, target.owner_id)
+        except (ValueError, CredentialRejected):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "A selected test account is unavailable") from None
+        start_url = urljoin(target.base_url, payload.login_url or
+                            secret.get("login_url") or target.base_url)
+        if not scope.check_url(start_url).allowed:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "The login screen is outside the target scope")
+        accounts.append((cred.label, secret, start_url))
+
+    proxy = None
+    if target.egress_proxy_id is not None:
+        from src.greybox_web.api.egress_proxies import proxy_problem, to_engine_proxy
+        problem, row = await proxy_problem(session, target.egress_proxy_id,
+                                           list(scope.allowed_hosts))
+        if problem or row is None:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "Egress proxy unavailable: " + (problem or "unknown"))
+        proxy = to_engine_proxy(row)
+
+    now = time.monotonic()
+    if target_id in _LOGIN_CHECK_ACTIVE or now - _LOGIN_CHECK_AT.get(target_id, 0) < \
+            LOGIN_CHECK_INTERVAL_S:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "A login check is running or was called moments ago")
+    _LOGIN_CHECK_ACTIVE.add(target_id)
+    _LOGIN_CHECK_AT[target_id] = now
+    base_url = target.base_url
+    limits = stored_limits(target.limits).model_dump()
+    started = time.monotonic()
+    try:
+        results = [await check_account(base_url=base_url, login_url=start_url,
+                                       scope=scope, limits=limits, label=label,
+                                       secret=secret, proxy=proxy)
+                   for label, secret, start_url in accounts]
+        return LoginValidationResponse(
+            ok=all(item.established for item in results),
+            login_url=urljoin(base_url, payload.login_url) if payload.login_url else None,
+            accounts=results, elapsed_ms=int((time.monotonic() - started) * 1000))
+    finally:
+        _LOGIN_CHECK_ACTIVE.discard(target_id)
