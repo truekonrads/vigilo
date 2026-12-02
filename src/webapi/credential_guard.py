@@ -24,7 +24,9 @@ class CredentialRejected(ValueError):
 
 def parse_login_secret(plain: str | bytes) -> dict:
     """A ``login_account`` credential's PLAINTEXT secret as a dict:
-    ``{user, password, login_url?, user_field?, password_field?, method?, body?}``.
+    ``{user, password, login_url?, user_field?, password_field?, method?, body?,
+    verification_secrets?}``. Verification secrets are bounded factor/recovery or
+    alternate-password values, encrypted with this account, never owner-policy text.
     Raises :class:`CredentialRejected` for anything malformed."""
     import json
     try:
@@ -47,11 +49,19 @@ def parse_login_secret(plain: str | bytes) -> dict:
     body = str(data.get("body") or "auto").lower()
     if body not in ("auto", "form", "json", "jsonrpc"):
         raise CredentialRejected("login account body must be auto, form, json or jsonrpc")
+    factors = data.get("verification_secrets", {})
+    import re
+    if (not isinstance(factors, dict) or len(factors) > 16 or any(
+            not isinstance(key, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', key)
+            or not isinstance(value, str) or not 6 <= len(value) <= 500
+            or not value.isprintable() for key, value in factors.items())):
+        raise CredentialRejected("verification secrets must be bounded named secret strings")
     return {"user": user, "password": password,
             "login_url": str(data.get("login_url") or "") or None,
             "user_field": str(data.get("user_field") or "") or None,
             "password_field": str(data.get("password_field") or "") or None,
-            "method": method, "body": body}
+            "method": method, "body": body,
+            **({"verification_secrets": dict(factors)} if factors else {})}
 
 
 def _host_port(url: str) -> tuple[str, int] | None:

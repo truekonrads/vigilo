@@ -50,7 +50,7 @@ def test_engine_modules_only_via_netguard():
 # Raw primitives reached through asyncio (no import to catch): a raw socket only in
 # the raw-protocol guard, a child process only in the sandbox launcher.
 RAW_CALLS = {"open_connection": {"netcap.py"}, "create_connection": {"netcap.py"},
-             "open_unix_connection": set(), "start_server": set(),
+             "open_unix_connection": set(), "start_server": {"browser_transport.py"},
              "create_subprocess_exec": {"sandbox.py"},
              "create_subprocess_shell": set()}
 

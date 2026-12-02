@@ -14,6 +14,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.asvs.models import delete_run_assessments
 from src.greybox_web import checks as gb_checks
 from src.greybox_web import events, modelsel
 from src.greybox_web.models import (
@@ -61,6 +62,7 @@ async def purge_runs(session: AsyncSession, run_ids: Sequence[uuid.UUID]) -> Non
     ids = list(run_ids)
     if not ids:
         return
+    await delete_run_assessments(session, mode="greybox", run_ids=ids)
     for model in reversed(RUN_CHILD_MODELS):
         await session.execute(delete(model).where(model.run_id.in_(ids)))
     await session.execute(delete(GreyboxRun).where(GreyboxRun.id.in_(ids)))

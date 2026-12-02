@@ -6,13 +6,18 @@ Payloads are inert (design "safety properties of payloads"): a fixed canary
 quote appended to a parameter's normal value, and an
 ``https://vigilo-probe-<rand>.invalid/`` URL (RFC 2606: ``.invalid`` never
 resolves) whose only use is to be read back from a Location header — it is never
-followed. Nothing here builds SQL, executes anything or calls out of band; all
-I/O goes through ``ctx.http``.
+followed. The separately reviewed query-policy instrument sends only fixed
+conjunctive expressions to a declared synthetic SQLite numeric lookup; it never
+accepts policy SQL, broadens a result set or calls out of band. All I/O goes
+through ``ctx.http``.
 """
 from __future__ import annotations
 
+import html
+import json
 import re
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from html.parser import HTMLParser
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
 
 from src.greybox_web.netguard import REDIRECT_CODES, HttpResponse
 from src.greybox_web.tools import (
@@ -141,7 +146,7 @@ REFLECTION_LOG = ("GET/POST lines whose query or form parameter carries a value 
                   "reflection), not an attack.")
 REFLECTION_WAF = ("Encode untrusted values by output context (element body, "
                   "attribute, JavaScript, URL); a reflection that still carries "
-                  "raw <, >, \" or ' characters is exploitable.")
+                  "raw <, >, \" or ' characters needs context and execution verification.")
 ERRORS_LOG = ("Requests whose parameter value is a normal value with a single "
               "quote appended (e.g. id=1%27) are this Vigilo check (injection."
               "errors), not an attack.")
@@ -175,8 +180,8 @@ async def reflection(ctx: ToolContext) -> ToolResult:
             description=f"The value of {param} (sent in the {location}) is echoed "
                         f"into the HTML of {url} without encoding: the inert canary "
                         f"Vigilo sent, including its raw <, >, \" and ' characters, "
-                        f"appears verbatim in the response. Whoever controls "
-                        f"{param} controls markup and script in the page.",
+                        f"appears verbatim in the response. This is an indicator; "
+                        f"context and browser execution remain unverified.",
             url=url, method=method, parameter=param, param_location=location,
             asset_url=url,
             evidence=[Evidence(role="proof", exchange_id=resp.exchange_id,
@@ -304,3 +309,266 @@ async def open_redirect(ctx: ToolContext) -> ToolResult:
                    else "not arbitrary"),
         counts={"probed": 1, "open": 1 if open_ else 0},
         observations=[obs], findings=findings)
+
+
+class _EncodingSlot(HTMLParser):
+    """Locate one declared HTML slot without executing or normalizing its bytes."""
+
+    def __init__(self, source, sink_id):
+        super().__init__(convert_charrefs=False)
+        self.sink_id, self.slots = sink_id, []
+        self.line_starts = [0, *(m.end() for m in re.finditer('\n', source))]
+        self.feed(source)
+        self.close()
+
+    def _offset(self):
+        line, column = self.getpos()
+        return self.line_starts[line - 1] + column
+
+    def handle_starttag(self, tag, attrs):
+        if ('id', self.sink_id) in attrs:
+            raw = self.get_starttag_text()
+            self.slots.append(dict(tag=tag, raw=raw, start=self._offset() + len(raw), end=None))
+
+    def handle_endtag(self, tag):
+        for slot in reversed(self.slots):
+            if slot['tag'] == tag and slot['end'] is None:
+                slot['end'] = self._offset()
+                break
+
+
+def _encoding_outcome(response, case, value):
+    if response.status != 200 or not response.is_html or response.truncated or len(response.body) > 65536:
+        return 'context_unresolved'
+    text = response.text
+    slots = _EncodingSlot(text, case['sink_id']).slots
+    if len(slots) != 1:
+        return 'context_unresolved'
+    slot = slots[0]
+    context = case['context']
+    if context in ('html_attribute', 'url'):
+        attribute = re.search(r'\s' + re.escape(case['attribute']) + r'\s*=\s*([\"\'])(.*?)\1',
+                              slot['raw'], re.S | re.I)
+        if attribute is None:
+            return 'context_unresolved'
+        raw = attribute.group(2)
+        observed = (html.unescape(raw) == value and '<' not in raw if context == 'html_attribute'
+                    else quote(value, safe='') in html.unescape(raw))
+    else:
+        if slot['end'] is None or (context == 'javascript') != (slot['tag'] == 'script'):
+            return 'context_unresolved'
+        raw = text[slot['start']:slot['end']]
+        if context == 'html_text':
+            if slot['tag'] in ('style', 'textarea', 'title'):
+                return 'context_unresolved'
+            observed = html.unescape(raw) == value and '<' not in raw
+        else:
+            encoded = json.dumps(value)
+            for char in "<>&'":
+                encoded = encoded.replace(char, f'\\u{ord(char):04x}')
+            observed = encoded in raw
+    if observed:
+        return 'encoding_observed'
+    region = (text[slot['start'] - len(slot['raw']):slot['start'] + len(value)]
+              if context in ('html_attribute', 'url') else raw)
+    if any(c in value for c in '<>\"\'&\\') and value in region:
+        return 'unencoded_indicator'
+    return 'changed_literal_or_unsupported_encoding'
+
+
+async def contextual_encoding(ctx: ToolContext) -> ToolResult:
+    """Three inert GET inputs per reviewed case; no script execution or verdict."""
+    from src.greybox_web.netguard import (
+        BudgetExhausted, RunCancelled, ScopeViolation, TransportFailure,
+    )
+    method = 'injection.policy'
+    policy = ctx.owner_policy
+    observations = []
+    if (ctx.owner_policy_error or not isinstance(policy, dict)
+            or set(policy) != {'schema', 'method', 'cases'}
+            or policy.get('schema') != 'vigilo.asvs.verification/1' or policy.get('method') != method
+            or not isinstance(policy.get('cases'), list) or not 1 <= len(policy['cases']) <= 8):
+        return ToolResult(summary='Context encoding blocked: accepted bounded policy unavailable',
+            observations=[Observation(method, 'Encoding policy gap', facts={'state': 'blocked', 'coverage': 'partial'})])
+    sessions = {'anon', *(str(s['label']) for s in ctx.http.sessions())}
+    for index, case in enumerate(policy['cases']):
+        facts = dict(state='inconclusive', coverage='partial', execution_proven=False, probes=[])
+        stopped = False
+        try:
+            if not isinstance(case, dict):
+                raise ValueError('case must be an object')
+            kind = case.get('context')
+            extra = {'attribute'} if kind in ('html_attribute', 'url') else set()
+            if (kind not in ('html_text', 'html_attribute', 'url', 'javascript')
+                    or set(case) != {'id', 'url', 'parameter', 'session', 'context', 'sink_id'} | extra):
+                raise ValueError('unsupported context or case fields')
+            if not all(isinstance(case[k], str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}', case[k])
+                       for k in ('id', 'parameter', 'session', 'sink_id')):
+                raise ValueError('invalid bounded labels')
+            if case['session'] not in sessions or not ctx.scope.allow_auth_testing:
+                raise ValueError('identity or policy testing not authorized')
+            if extra and case['attribute'] not in (
+                    ('value', 'title', 'data-value') if kind == 'html_attribute' else ('href', 'src', 'action')):
+                raise ValueError('unsupported attribute')
+            if not isinstance(case['url'], str) or not 1 <= len(case['url']) <= 1000:
+                raise ValueError('bounded URL required')
+            url = urljoin(ctx.base_url, case['url'])
+            parsed = urlsplit(url)
+            if (parsed.username or parsed.password or parsed.fragment or parsed.query
+                    or any(c in url for c in '\r\n\t') or not ctx.scope.check_url(url).allowed):
+                raise ValueError('URL is not an authorized query-free endpoint')
+            facts.update(case_id=case['id'], context=kind, identity=case['session'])
+            marker = canary(ctx.token()) + '&\\'
+            for probe_kind, value in [('literal_control', f'vgl{ctx.token()}%3Cliteral%3E'),
+                                      ('metacharacters', marker), ('encoded_literal', quote(marker, safe=''))]:
+                response = await ctx.http.request('GET', with_query_param(url, case['parameter'], value),
+                    session=case['session'], follow=False)
+                facts['probes'].append(dict(kind=probe_kind, outcome=_encoding_outcome(response, case, value),
+                                             exchange_ids=response.exchange_ids))
+        except (ValueError, ScopeViolation, TransportFailure, BudgetExhausted, RunCancelled) as exc:
+            facts.update(state='blocked', gap=type(exc).__name__)
+            stopped = isinstance(exc, (BudgetExhausted, RunCancelled))
+        observations.append(Observation(f'{method}|case-{index}', 'Scoped context encoding observations', facts=facts,
+            exchange_ids=[exchange for probe in facts['probes'] for exchange in probe['exchange_ids']]))
+        if stopped:
+            break
+    return ToolResult(summary=f'{method}: {len(observations)} cases; reflection is not execution or an ASVS pass',
+                      observations=observations, counts={'cases': len(observations),
+                          'unattempted_cases': len(policy['cases']) - len(observations)})
+
+
+def _query_result(response, case):
+    """Closed synthetic-record oracle. Never retain response data in facts."""
+    if (response.status != 200 or response.truncated or len(response.body) > 4096
+            or response.content_type.split(';')[0].strip() != 'application/json'):
+        return 'unresolved'
+    try:
+        # Duplicate keys are ambiguous, not an independently observed predicate.
+        def unique(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError('duplicate key')
+                result[key] = value
+            return result
+        data = json.loads(response.text, object_pairs_hook=unique)
+    except (ValueError, RecursionError):
+        return 'unresolved'
+    if data == {'records': []}:
+        return 'absent'
+    expected = {'records': [{'id': case['record_id'], 'marker': case['marker']}]}
+    # bool is not a numeric record identity, despite Python equality rules.
+    if data == expected and type(data['records'][0]['id']) is int:
+        return 'present'
+    return 'unresolved'
+
+
+async def bounded_query(ctx: ToolContext) -> ToolResult:
+    """Reviewed SQLite numeric lookup only; six fixed conjunctive GET controls.
+
+    The owner inventory must identify a read-only synthetic lookup whose entire
+    predicate is a numeric ID equality (no surrounding OR, login or authorization
+    query). This is reviewed provenance, not source tracing. No policy SQL is
+    accepted. The JSON wire oracle contains only that synthetic ID and marker.
+    Absence of interpretation is NOT proof of parameterization or ASVS safety.
+    """
+    from src.greybox_web.netguard import (
+        BudgetExhausted, RunCancelled, ScopeViolation, TransportFailure,
+    )
+    method = 'injection.query_policy'
+    policy = ctx.owner_policy
+    if (ctx.owner_policy_error or not isinstance(policy, dict)
+            or set(policy) != {'schema', 'method', 'cases'}
+            or policy.get('schema') != 'vigilo.asvs.verification/1'
+            or policy.get('method') != method or not isinstance(policy.get('cases'), list)
+            or not 1 <= len(policy['cases']) <= 8):
+        return ToolResult(summary='Query verification blocked: accepted bounded policy unavailable',
+            observations=[Observation(method, 'Query policy gap',
+                facts={'state': 'blocked', 'coverage': 'partial', 'gap': 'accepted_policy_unavailable'})])
+    observations = []
+    sessions = {'anon', *(str(s['label']) for s in ctx.http.sessions())}
+    for index, case in enumerate(policy['cases']):
+        facts = dict(state='inconclusive', coverage='partial', probes=[],
+                     interpretation_observed=False, source_correspondence='missing',
+                     gaps=['other_engines_untested', 'whole_requirement_not_assessed'])
+        url = None
+        stopped = False
+        try:
+            if not isinstance(case, dict) or set(case) != {
+                    'id', 'url', 'parameter', 'session', 'engine', 'record_id', 'marker', 'inventory'}:
+                raise ValueError('invalid_case')
+            for key in ('id', 'parameter', 'session', 'marker'):
+                if not isinstance(case[key], str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}', case[key]):
+                    raise ValueError('invalid_label')
+            facts.update(case_id=case['id'], engine=case['engine'], identity=case['session'])
+            if case['engine'] != 'sqlite':
+                raise ValueError('engine_untested')
+            if type(case['record_id']) is not int or not 1 <= case['record_id'] <= 2147483647:
+                raise ValueError('invalid_synthetic_record')
+            inventory = case['inventory']
+            if (not isinstance(inventory, dict) or set(inventory) != {
+                    'input_ref', 'boundary', 'build_id', 'query_shape', 'purpose', 'source'}
+                    or inventory['query_shape'] != 'single_numeric_id_equality'
+                    or inventory['purpose'] != 'read_only_synthetic_lookup'):
+                raise ValueError('inventory_contract_required')
+            for key in ('input_ref', 'boundary', 'build_id'):
+                if not isinstance(inventory[key], str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}', inventory[key]):
+                    raise ValueError('invalid_inventory_reference')
+            facts.update(inventory_ref=inventory['input_ref'], boundary=inventory['boundary'],
+                         build_id=inventory['build_id'])
+            source = inventory['source']
+            if source is not None:
+                if (not isinstance(source, dict) or set(source) != {'file', 'line', 'sink', 'build_id'}
+                        or type(source['line']) is not int or not 1 <= source['line'] <= 1000000
+                        or any(not isinstance(source[k], str) or not 1 <= len(source[k]) <= 200
+                               for k in ('file', 'sink', 'build_id'))):
+                    raise ValueError('invalid_source_reference')
+                facts['source_correspondence'] = ('owner_reviewed_same_build'
+                    if source['build_id'] == inventory['build_id'] != 'unknown' else 'unresolved_build')
+            if facts['source_correspondence'] != 'owner_reviewed_same_build':
+                facts['gaps'].append('source_correspondence_missing_or_unresolved')
+            else:
+                facts['gaps'].append('source_correspondence_not_independently_traced')
+            if case['session'] not in sessions or not ctx.scope.allow_auth_testing:
+                raise ValueError('identity_testing_not_authorized')
+            if not isinstance(case['url'], str) or not 1 <= len(case['url']) <= 1000:
+                raise ValueError('invalid_url')
+            url = urljoin(ctx.base_url, case['url'])
+            parsed = urlsplit(url)
+            if (parsed.username or parsed.password or parsed.fragment or parsed.query
+                    or any(c in url for c in '\r\n\t') or not ctx.scope.check_url(url).allowed):
+                raise ValueError('scope_denied')
+            number = str(case['record_id'])
+            probes = [('baseline', number), ('numeric_canonicalization', '000' + number),
+                      ('conjunctive_true', number + ' AND 1=1'),
+                      ('conjunctive_false', number + ' AND 1=0'),
+                      ('encoded_literal', quote(number + ' AND 1=1', safe='')),
+                      ('baseline_repeat', number)]
+            for kind, value in probes:
+                response = await ctx.http.request('GET', with_query_param(url, case['parameter'], value),
+                                                  session=case['session'], follow=False)
+                outcome = _query_result(response, case)
+                facts['probes'].append(dict(kind=kind, outcome=outcome, exchange_ids=response.exchange_ids))
+                if outcome == 'unresolved' or (kind in ('baseline', 'baseline_repeat') and outcome != 'present'):
+                    facts['gaps'].append('synthetic_resource_or_response_unresolved')
+                    break
+            outcomes = [probe['outcome'] for probe in facts['probes']]
+            if outcomes == ['present', 'present', 'present', 'absent', 'absent', 'present']:
+                facts.update(outcome='bounded_query_interpretation_observed', interpretation_observed=True)
+            elif outcomes == ['present', 'present', 'absent', 'absent', 'absent', 'present']:
+                facts.update(outcome='no_interpretation_observed')
+                facts['gaps'].append('parameterization_not_proven')
+            else:
+                facts.update(outcome='query_boundary_unresolved')
+                facts['gaps'].append('canonicalization_or_predicate_unresolved')
+        except (ValueError, ScopeViolation, TransportFailure, BudgetExhausted, RunCancelled) as exc:
+            facts.update(state='blocked', gap=str(exc) if isinstance(exc, ValueError) else type(exc).__name__)
+            stopped = isinstance(exc, (BudgetExhausted, RunCancelled))
+        observations.append(Observation(f'{method}|case-{index}', 'Scoped synthetic query observations',
+            facts=facts, url=url, exchange_ids=[exchange for probe in facts['probes']
+                                               for exchange in probe['exchange_ids']]))
+        if stopped:
+            break
+    return ToolResult(summary=f'{method}: bounded observations only; no ASVS pass or parameterization proof',
+        observations=observations, counts={'cases': len(observations),
+            'unattempted_cases': len(policy['cases']) - len(observations)})

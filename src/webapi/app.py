@@ -129,6 +129,8 @@ def create_app(run_lifespan: bool = True) -> FastAPI:
     app.include_router(webhooks.router)
     app.include_router(dashboard.router)
     app.include_router(invitations.router)
+    from src.asvs.api import router as asvs_router
+    app.include_router(asvs_router)
     # Grey-box web platform (feature-flagged inside the routers; see src/greybox_web/api).
     from src.greybox_web.api import build_routers as _greybox_routers
     for _r in _greybox_routers():

@@ -309,3 +309,4 @@ class Schedule(Base):
 # Grey-box web platform tables. Imported here so create_all and the
 # 0003 reconcile see them; that module imports only src.webapi.db (no cycle).
 import src.greybox_web.models  # noqa: E402,F401
+import src.asvs.models  # noqa: E402,F401  shared opt-in assessment persistence

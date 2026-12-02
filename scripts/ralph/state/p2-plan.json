@@ -1,0 +1,151 @@
+{
+  "title": "ASVS P2 — Deeper technical assurance (13–21)",
+  "description": "Implement the P2 backlog ASVS-13 through ASVS-21 from artifact 025b8694-5a0f-4dd5-b401-d5b331cfbfae, using the existing ASVS 5.0.0 evidence/review layer. This feature is task setup only until the user starts Ralph. P0 and the bounded P1 cycle are complete locally; broader P1 browser/source/federation gaps remain separate and cannot be silently treated as complete. Preserve target/build/configuration/identity binding, explicit gaps, separate proposals and accepted determinations, and partial method mappings. Use existing code ownership and guarded transports; owner policy never grants permission. Local controlled fixtures only for destructive, concurrency, resource-exhaustion and ambiguous protocol cases. No production writes, live malware, credential spraying, load/flood testing, unrestricted sockets, external callback services, model-cost evaluations, push or deployment are authorized. ASVS-22/P3 and general cloud connectors are outside this feature. Each task must produce operator-usable scoped evidence, not a fixture-only result presented as production support. If a proposed method is inherently harness-only, label it and retain the production gap. Read scripts/ralph/progress.txt and this feature description before implementation.",
+  "verification": "Verification: run targeted .venv/bin/python -m pytest tests for the changed public contract and existing ASVS admission tests. In web, npm run build (includes TypeScript checking) and npm test must pass. Exercise and inspect any changed UI states. Record actual commands, results and unsupported boundaries; commit verified iterations locally before completing tasks.",
+  "tasks": [
+    {
+      "key": "01", "title": "ASVS-13: inventory input contexts and source/runtime sinks", "depends": [],
+      "description": "Extend discovered operations and existing uploaded-source evidence into a bounded input/context/sink inventory tied to the assessed build. Start at src/greybox_web/operations.py, tools/apiops.py, tools/artifacts.py, src/pipeline/ledger.py and src/asvs/owner.py. Acceptance: reconcile a matched source/runtime boundary, an unmatched runtime input, an unreachable source sink and missing build correspondence without silently merging snapshots. Every relevant boundary has scoped evidence or an explicit gap; discovery absence never proves safety or inapplicability. Reuse current evidence intake rather than adding a parallel assessment store."
+    },
+    {
+      "key": "02", "title": "ASVS-13: verify contextual encoding and canonicalization", "depends": ["01"],
+      "description": "Extend tools/injection.py reflection methodology with owner-declared output contexts and bounded encoding/canonicalization cases. Acceptance: asymmetric HTML text, attribute, URL and script-context fixtures distinguish correct contextual handling from unencoded or incorrectly double-decoded input. Include equivalent encodings and a legitimate literal control. Reflection and source patterns alone remain indicators, not script execution or an application-wide pass. Preserve guards and report untested contexts in the input inventory."
+    },
+    {
+      "key": "03", "title": "ASVS-13: demonstrate bounded DOM and stored script effects", "depends": ["01", "02"],
+      "description": "Use tools/browser.py, clientassets.py and existing browser capability fixtures to verify declared DOM sinks and stored input with inert script markers in disposable records. Acceptance: real Chromium distinguishes vulnerable DOM/stored execution from secure sanitization and unrelated reflection; independently read the stored record and verify reset after writes, including failure/cancellation. No arbitrary owner scripts or external exfiltration. Preserve current browser transport limitations and record unsupported HTTPS/native-policy cases instead of treating intercepted responses as proof."
+    },
+    {
+      "key": "04", "title": "ASVS-13: verify query injection against real query controls", "depends": ["01"],
+      "description": "Extend tools/injection.py and source/runtime evidence for inventory-established SQL/query sinks. Acceptance: a bounded local database-backed vulnerable query and parameterized secure control produce independently predicted result differences; canned error text or an isolated exception cannot establish exploitation. Cover a canonicalization boundary, missing source correspondence and denied target scope. No destructive statements, data dumping, production time-delay probes or out-of-scope callbacks. Link observed and untested query boundaries separately."
+    },
+    {
+      "key": "05", "title": "ASVS-13: verify bounded command and template sinks", "depends": ["01"],
+      "description": "Add inventory-led command/template verification using source evidence and isolated stack-specific harnesses, starting from tools/injection.py and white-box proof/ledger paths. Acceptance: distinguish data passed through safe argument/template APIs from actual command/template interpretation using fixed inert in-band markers and secure controls. Unknown engines remain unresolved. Source snippets are not executable work orders; no arbitrary shell, filesystem escape, network callback or production command execution is introduced into the grey-box tool boundary."
+    },
+    {
+      "key": "06", "title": "ASVS-13: verify XML entity and parser boundaries", "depends": ["01"],
+      "description": "Implement bounded inventory-led XML/XXE checks through existing guarded input/callback contracts and controlled parser fixtures. Start at tools/injection.py and tools/callback.py. Acceptance: real parser fixtures distinguish disabled external entities from unsafe resolution using authorized synthetic resources; test canonicalized input, refused external destinations and unavailable callback evidence. Do not read host secrets, expand recursive entities or use public callback servers. Parser configuration/source findings and observed resolution stay distinct."
+    },
+    {
+      "key": "07", "title": "ASVS-13: verify unsafe deserialization with isolated controls", "depends": ["01"],
+      "description": "Add source/build-bound deserialization evidence for a declared supported stack and an isolated inert-effect fixture. Start with uploaded artifact inspection and white-box proof/ledger contracts. Acceptance: distinguish a data-only allowlisted parser from unsafe object materialization using an independently observed synthetic effect; malformed rejection alone proves no general safety property. Unsupported formats/languages are explicit gaps. No arbitrary gadget chains, production object execution, secret reads or unconstrained code supplied in owner policy."
+    },
+    {
+      "key": "08", "title": "ASVS-13: expose relevance-gated specialist sink gaps", "depends": ["01"],
+      "description": "Extend the input inventory with evidence-backed applicability and follow-up queues for LDAP, XPath, JNDI, mail, memcache, LaTeX and language-specific pollution/type confusion. Acceptance: source-established relevance, owner-only assertion, contradictory runtime evidence and unknown stack receive distinct outcomes. Do not run every payload family indiscriminately or automatically exclude undiscovered sinks. Queue concrete unsupported methods with their required source/config/runtime evidence and preserve attributable applicability review through existing ASVS APIs."
+    },
+    {
+      "key": "09", "title": "ASVS-14: verify file type and filename acceptance policy", "depends": [],
+      "description": "Extend tools/fileops.py and tests/greybox_web/test_file_operations.py with accepted owner file policy and bounded inert extension/content/metadata cases. Acceptance: distinguish mismatched extension/content, unsafe names and canonicalization from legitimate files using secure controls and actual acceptance/readback, not status alone. Preserve existing payload caps, identity and activity checks; verify disposable cleanup and stop on uncertain reset. Do not weaken relative-path validation to test the target or upload executable payloads."
+    },
+    {
+      "key": "10", "title": "ASVS-14: verify storage isolation and download semantics", "depends": ["09"],
+      "description": "Extend guarded file download/path methods with storage/non-execution implementation evidence, disposition/encoding and cross-identity access controls. Acceptance: an inert uploaded record is independently located, downloaded under authorized/unauthorized identities and cleaned up; secure controls enforce owner policy and safe delivery. A successful download does not prove non-executable storage. Missing deployment/storage configuration stays unresolved, and executable-storage hazards are assessed only through source/configuration or an isolated approved harness."
+    },
+    {
+      "key": "11", "title": "ASVS-14: verify bounded size and archive limits", "depends": ["09"],
+      "description": "Add file/archive boundary evidence using owner-declared limits and isolated local extraction fixtures. Acceptance: test values immediately below/at/above a documented size, small archive-entry/count/path limits and vulnerable/secure extraction controls; distinguish transport truncation from target rejection. Hard caps must bound compressed and expanded work. No zip bombs, unbounded expansion, shared-host exhaustion or production oversized uploads. Independently verify cleanup and report inaccessible limit enforcement as a gap."
+    },
+    {
+      "key": "12", "title": "ASVS-14: verify malware-scanning integration evidence", "depends": ["09"],
+      "description": "Add source/configuration/runtime evidence for the target's file-scanning integration and a resettable isolated scanner adapter. Acceptance: distinguish a clean inert artifact, an explicitly authorized standard inert detection artifact, unavailable scanner, quarantine and bypass/fail-open behavior with secure controls. No live malware or implicit upload to external scanning services. A filename or policy statement alone cannot prove scanning; absent AV/storage/integration access remains unresolved. Bind observations to the actual scanned file/build and preserve file cleanup."
+    },
+    {
+      "key": "13", "title": "ASVS-15: verify workflow constraints quotas and ordering", "depends": ["01"],
+      "description": "Extend existing operations/security model and workflow methods with accepted combinations, quotas and legal step transitions. Start at src/greybox_web/operations.py, secmodel.py, tools/apiops.py and workflow-security methodology. Acceptance: legal authorized/public controls, a disallowed input combination and skipped/out-of-order transition have independently verified state results. Missing policy cells or write authorization are gaps. Use disposable records with explicit reset; small successful samples cannot establish absence of rate limits."
+    },
+    {
+      "key": "14", "title": "ASVS-15: verify rollback of failed multi-step operations", "depends": ["13"],
+      "description": "Add owner-declared transaction/failure points in an isolated workflow harness and source/runtime correlation. Acceptance: a vulnerable partial commit is detected while a secure transaction restores the independently captured prior state; include an unaffected record and failure before/after the mutation boundary. Reset in finally and stop later work if restoration is unverified. Fault injection is local-harness only, never an ordinary production scan action; distinguish local demonstration from evidence of the deployed target's atomicity."
+    },
+    {
+      "key": "15", "title": "ASVS-15: verify concurrent reservation invariants", "depends": ["13", "14"],
+      "description": "Implement a capped simultaneous reservation experiment against disposable local fixtures with independent final-state readback. Acceptance: an intentionally racy implementation double-books one scarce resource while a serialized/atomic control preserves the owner-defined invariant; verify unrelated reservations and cleanup. Demonstrate actual overlapping operations rather than sequential success or status-only assertions. Record concurrency/request limits and cancellation. No flood, stress test or production competition for real resources."
+    },
+    {
+      "key": "16", "title": "ASVS-15: verify GraphQL cost and anti-automation controls", "depends": ["13"],
+      "description": "Use existing orbit_graphql fixtures and source/configuration evidence to assess documented depth, cost, alias/batch/amount limits and anti-automation. Acceptance: bounded below/at/above-policy examples distinguish secure enforcement from disabled limits without large queries or traffic; use a declared local clock/count harness for timing/rate rules. Verify the configured enforcement point and explicit missing evidence. Do not infer absent throttling from a few successful calls, trigger account lockout or perform ordinary live exhaustion testing."
+    },
+    {
+      "key": "17", "title": "ASVS-16: add guarded TLS negotiation capability", "depends": [],
+      "description": "Extend src/greybox_web/netcap.py and its broker boundary for bounded TLS negotiation, preserving DNS/IP revalidation, endpoint scope, proxy refusal, budget/rate limits, cancellation and traffic recording. Tools in netinv.py must not open their own sockets. Acceptance: approved local TLS endpoint succeeds; out-of-scope/rebound/metadata/proxy-restricted/cancelled endpoints produce recorded denials with no bypass. Record offered client capability and bounded negotiation errors without secrets. Existing HTTP/raw-network import-boundary tests remain unchanged unless the broker allowlist deliberately changes."
+    },
+    {
+      "key": "18", "title": "ASVS-16: enumerate protocol cipher and preference policy", "depends": ["17"],
+      "description": "Implement an explicit capped TLS version/cipher/preference matrix through the guarded TLS capability and tools/netinv.py. Acceptance: a server offering both modern and obsolete protocols is not cleared by its default modern handshake; secure controls refuse forbidden offers. Distinguish server refusal, transport failure and inability of the installed client TLS library to offer an old protocol/cipher. Use controlled endpoints or pinned handshake fixtures for unavailable historical capabilities and disclose their limits; no unbounded scanner subprocess."
+    },
+    {
+      "key": "19", "title": "ASVS-16: verify mTLS and outbound internal certificate trust", "depends": ["17", "18"],
+      "description": "Add configuration-linked local endpoint tests for hostname, certificate chain, private CA and mTLS client trust. Acceptance: wrong hostname/untrusted chain and missing/untrusted client cert are rejected by secure controls, while valid private-CA and authorized client cert cases work. Assess the target's outbound validation, not merely Vigilo's own client settings. Private keys stay in ephemeral fixture/secret storage and never enter owner evidence. Missing internal reachability or deployed configuration is untested, not pass."
+    },
+    {
+      "key": "20", "title": "ASVS-17: inventory cryptographic uses and key references", "depends": [],
+      "description": "Extend uploaded source/configuration and white-box ledger evidence with contextual cryptographic-use and key-reference inventory, reusing src/asvs/owner.py intake. Acceptance: distinguish encryption, integrity, password derivation and nonsecurity hashing uses, with source/build/configuration identity and explicit unknown call sites. Store key identifiers/provenance only, not secret values. A crypto import, algorithm string, token sample or owner assertion does not establish effective implementation or randomness quality."
+    },
+    {
+      "key": "21", "title": "ASVS-17: evaluate algorithms KDFs and entropy sources", "depends": ["20"],
+      "description": "Compare inventoried implementation/configuration against versioned owner policy and pinned cryptographic guidance, recording the guidance version. Acceptance: approved and weak encryption modes, authentication protection and password-KDF parameters are distinguished by use context with secure fixtures; equivalent algorithm names and nonsecurity hashes do not trigger false violations. Entropy evidence comes from actual generation/source configuration, not token uniqueness samples. Unsupported libraries, runtime overrides and missing deployment linkage stay unresolved."
+    },
+    {
+      "key": "22", "title": "ASVS-17: verify key lifecycle separation and crypto agility", "depends": ["20", "21"],
+      "description": "Add reviewable evidence for key generation, distribution/access, use separation, rotation, revocation/backup/destruction and crypto-agility decisions. Acceptance: a source-only rotation claim remains partial without deployment/runtime evidence; a controlled version transition distinguishes valid new-key use from unauthorized old-key acceptance, with unaffected-key controls. Destruction/sharing claims without evidence stay unresolved. No production key rotation, real key extraction or secret material in results; source policy and observed implementation remain separate."
+    },
+    {
+      "key": "23", "title": "ASVS-18: bind deployment configuration and least privilege", "depends": [],
+      "description": "Extend existing artifact/configuration and owner-evidence workflows for read-only deployment identity, environment and service-principal privilege review. Acceptance: a build-linked deployment config, development-only example and unknown production config have distinct assurance states; secure/vulnerable local configurations demonstrate privilege restrictions. Bind evidence to actual deployment version/identity and retain absent infrastructure access as gaps. No cloud connector prerequisite, infrastructure change, production credential collection or development-default-based production verdict."
+    },
+    {
+      "key": "24", "title": "ASVS-18: review secret access egress and operational exposure", "depends": ["23"],
+      "description": "Assess secret-manager access/lifecycle and outbound allowlists from admitted configuration, and safely observable TRACE/debug/operational exposure via existing tools/exposure.py and guarded methods. Acceptance: explicit managed-secret access/egress restrictions differ from mere absence of committed secrets; declared operational endpoints have secure controls and negative nonexistent-path baselines. Unknown production linkage is unresolved. No secret reads, secret-manager/cloud writes, external egress probes or broad endpoint guessing; cross-reference crypto lifecycle evidence when available."
+    },
+    {
+      "key": "25", "title": "ASVS-18: verify classified data retention cache and disclosure", "depends": ["23"],
+      "description": "Link owner data classification/retention policy to implementation and deployment evidence, excluding browser-specific work tracked by ASVS-07. Acceptance: sensitive and legitimately public data controls differ; declared server/cache/storage retention and disclosure settings have bounded local runtime/readback controls. A policy document, one non-disclosing response or repository secret scan does not prove data protection. Missing sinks/retention access remains unresolved; local clock/isolation and verified reset are required for active retention experiments."
+    },
+    {
+      "key": "26", "title": "ASVS-19: admit target logs and correlate synthetic events", "depends": [],
+      "description": "Add bounded ingestion of operator-provided redacted target logs using existing evidence/artifact APIs, without treating log text as instructions. Correlate synthetic authentication, authorization and validation events with run/request IDs and declared target clock/collection windows. Acceptance: generated-and-collected, delayed, absent and unavailable-sink fixtures remain distinct; parser failures, oversized inputs, cross-run access and stale build context fail closed. Vigilo's own audit events cannot satisfy target logging requirements. Start with uploads rather than a general remote log connector."
+    },
+    {
+      "key": "27", "title": "ASVS-19: verify audit metadata encoding and protection", "depends": ["26"],
+      "description": "Evaluate admitted target events and source/configuration for required metadata, timezone, delimiter encoding, redaction, sink separation, retention, access and integrity. Acceptance: injected newline/delimiter and sensitive-value fixtures distinguish vulnerable logging from safely encoded/redacted controls; raw secret values never appear in exported evidence. A protected transport alone cannot prove retention or integrity, and missing collection evidence cannot prove missing generation. Record each independently supported property and every unresolved protection claim."
+    },
+    {
+      "key": "28", "title": "ASVS-19: verify safe errors and logging-failure handling", "depends": ["26", "13"],
+      "description": "Extend existing error-page/validation instruments with target-source evidence and isolated sink-failure fixtures. Acceptance: secure controls return nondisclosing errors and preserve owner-defined fail-safe authorization/transaction behavior when the audit sink fails; vulnerable stack disclosure, injected logs and fail-open effects are independently observed. Separate target generation, collection delay and delivery failure. No production sink interruption, disk filling or infrastructure outage; restore local fault state and stop if cleanup is unverified."
+    },
+    {
+      "key": "29", "title": "ASVS-20: inventory direct transitive and deployed components", "depends": [],
+      "description": "Extend existing SCA/integrity intake with a bounded SBOM/component inventory and trusted-source provenance. Start at prompts/sca.txt, src/services/sca_filter.py, src/temporal/whitebox_workflow.py and tests/test_sca.py. Acceptance: direct/transitive lockfile or uploaded SBOM components are reconciled with declared deployed versions; missing version, untrusted provenance, disabled stage and source/deployment mismatch stay visible. Do not install untrusted packages, run arbitrary manifest scripts or equate a repository inventory with production deployment."
+    },
+    {
+      "key": "30", "title": "ASVS-20: reconcile advisories and remediation deadlines", "depends": ["29"],
+      "description": "Compare component/advisory evidence with owner update/remediation policy, retaining source identity and advisory retrieval time. Acceptance: distinguish a known advisory within its deadline, an overdue remediation, patched/irrelevant versions and unknown exploitability using pinned local advisory fixtures and a declared clock. Cover stale, offline and unqueried advisory sources. No advisories found cannot prove lifecycle compliance; preserve existing SCA findings and do not claim exploitability from version matching alone."
+    },
+    {
+      "key": "31", "title": "ASVS-21: add broker-owned guarded WSS transport", "depends": ["19"],
+      "description": "Implement WebSocket/WSS handshake and bounded message capability under netguard/netcap/broker ownership before enabling any browser or tool use. Acceptance: exact target scope, DNS/IP policy, TLS verification, identity separation, proxy policy, connection/message/byte/time budgets, pacing, redaction and cancellation match existing guard guarantees. Local valid and refused hosts/redirects/upgrades are recorded without a raw socket bypass. Keep current browser WebSocket refusal until the guarded path is wired; do not simply remove route protection."
+    },
+    {
+      "key": "32", "title": "ASVS-21: verify WebSocket origin session and message controls", "depends": ["31"],
+      "description": "Wire a bounded registered WebSocket instrument to the broker capability and accepted owner expectations. Acceptance: secure/vulnerable local WS/WSS endpoints distinguish allowed/disallowed Origin, authenticated/anonymous/cross-identity access, session termination and malformed/oversized bounded messages; authorized positive controls remain working. Out-of-scope destinations and unsupported transport remain explicit gaps. Mutations require disposable reset/readback; verify cancellation closes connections and later sends cannot bypass revoked session or run permissions."
+    },
+    {
+      "key": "33", "title": "ASVS-21: verify intermediary header trust boundaries", "depends": ["19", "23"],
+      "description": "Add owner-declared reverse-proxy/backend trust tests using guarded header transport and representative local proxy fixtures. Acceptance: spoofed forwarded user/IP/host/proto headers do not grant identity, bypass policy or alter security decisions on secure controls, while vulnerable trust is demonstrated by independent backend effects. Distinguish trusted proxy injection from untrusted client headers and include legitimate proxy traffic. No platform-guard header relaxation or inference from reflected headers alone; unavailable production topology remains unresolved."
+    },
+    {
+      "key": "34", "title": "ASVS-21: verify HTTP framing only in isolated proxy stacks", "depends": ["19"],
+      "description": "Add a bounded isolated representative intermediary/backend harness for ambiguous HTTP framing, normalization and request-boundary tests through a broker-owned byte-limited capability. Acceptance: demonstrate actual backend boundary desynchronization in an intentionally vulnerable stack and rejection/consistent parsing in a secure stack, with unaffected follow-up requests, scope/budget/cancellation and cleanup controls. No ambiguous probe reaches ordinary live/shared production HTTP traffic. Unsupported proxy/protocol variants remain gaps; do not infer smuggling from a timeout or header difference."
+    },
+    {
+      "key": "35", "title": "P2: integrate scoped evidence mappings and deterministic benchmarks", "depends": ["02", "03", "04", "05", "06", "07", "08", "10", "11", "12", "15", "16", "19", "22", "24", "25", "27", "28", "30", "32", "33", "34"],
+      "description": "Integrate each delivered method into existing ASVS evidence inspection/admission, both-mode exports and the reviewed catalogue allowlist only where actual handlers and complete pinned requirement text support the stated partial association. Extend scripts/asvs_benchmark.py and existing public-result tests with independently derived secure/vulnerable/indicator/blocked expectations. Acceptance: checksum/review/build/identity changes invalidate stale supporting evidence without clearing failures; all 253 cumulative L2 rows remain visible. Report missed/false violations, skipped/blocked work and unjustified whole passes separately; fixture-only support and missing autonomous quality evidence stay explicit."
+    },
+    {
+      "key": "36", "title": "P2: run combined release gates and update remaining gaps", "depends": ["35"],
+      "description": "After implementation files are stable, run .venv/bin/python -m pytest tests -m 'not slow' -q --tb=short, explicit affected slow/native-browser/protocol fixtures, web npm run build and npm test, and the expanded deterministic benchmark. Inspect any changed UI states. Update the existing Vigilo ASVS gaps artifact, operator/API docs and Ralph journal with per-package execution evidence, actual usable target surfaces and remaining manual/harness-only gaps. Acceptance: every failure is fixed or honestly blocks closure; do not suppress tests or relabel missing work as success. No paid model evaluation or production/cloud action. Archive/complete Ralph only after all acceptance is verified and local changes are committed; do not claim full ASVS L2 compliance."
+    }
+  ]
+}

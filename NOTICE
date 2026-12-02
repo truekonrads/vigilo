@@ -25,6 +25,21 @@ For each dependency the licence, a link to its source code and its own
 copyright, licence and notice texts are reproduced.
 
 ========================================================================================
+THIRD-PARTY STANDARD: OWASP ASVS 5.0.0
+========================================================================================
+Copyright © 2008-2025 The OWASP Foundation.
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA-4.0)
+Licence terms: https://creativecommons.org/licenses/by-sa/4.0/
+Source: https://github.com/OWASP/ASVS/tree/v5.0.0_release
+Pinned commit: 5cf9b032440be53ce345ab3c130fda46ba1ce7a2
+The official English CSV is reproduced unchanged in src/asvs/data/asvs-5.0.0.csv.
+Full licence text: src/asvs/data/LICENSE-ASVS.md
+Provenance, checksum and usage: src/asvs/README.md
+This third-party standard remains under its own licence, not the code licence
+above. Communicate the attribution and licence terms when redistributing it.
+Vigilo's advisory method metadata is not an OWASP endorsement or certification.
+
+========================================================================================
 PYTHON DEPENDENCIES
 ========================================================================================
 Declared in pyproject.toml (core and optional extras); versions from uv.lock.

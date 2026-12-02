@@ -13,10 +13,10 @@ from urllib.parse import urljoin, urlsplit
 from src.greybox_web.netguard import REDIRECT_CODES, ScopeViolation, TransportFailure
 from src.greybox_web.tools import VerifyResult, excerpt
 from src.greybox_web.tools.auth import send_pair, success_indicator
-from src.greybox_web.tools.cookies import parse_set_cookie
+from src.greybox_web.tools.cookies import cookie_issue_present, parse_set_cookie
 from src.greybox_web.tools.cors import probe_origin
 from src.greybox_web.tools.exposure import DIR_PATTERN, FILES, baseline_path
-from src.greybox_web.tools.headers import VERSION_BANNER, _frame_ancestors
+from src.greybox_web.tools.headers import VERSION_BANNER, _frame_ancestors, policy_observations
 from src.greybox_web.tools.info import page_signature
 from src.greybox_web.tools.injection import (
     baseline_value,
@@ -60,6 +60,11 @@ async def _headers_security(ctx) -> VerifyResult:
     resp = await _get(ctx, p["url"])
     if resp is None:
         return VerifyResult(False, "refetch", "target unreachable during verification")
+    if str(p.get("expect", "")).startswith("V3."):
+        row = next((r for r in policy_observations(resp) if r["requirement_id"] == p["expect"]), None)
+        ok = bool(row and row["state"] == "fail" and resp.url == p["url"])
+        return VerifyResult(ok, "refetch: response policy", row["reason"] if row else "Unknown policy",
+                            resp.exchange_ids, excerpt_status(resp))
     if p.get("header") == "x-frame-options":
         ok = resp.header("x-frame-options") is None and \
             not _frame_ancestors(resp.header("content-security-policy"))
@@ -107,6 +112,13 @@ async def _cookies_flags(ctx) -> VerifyResult:
     resp = await _get(ctx, p["url"])
     if resp is None:
         return VerifyResult(False, "refetch", "target unreachable during verification")
+    if p.get("mode") == "cookie-policy":
+        ok = resp.url == p["url"] and any(cookie_issue_present(
+            line, resp.url, cookie=p["cookie"], flag=p["flag"], expect=p["expect"])
+            for line in resp.header_all("set-cookie"))
+        return VerifyResult(ok, "refetch: cookie policy",
+                            f"{p['cookie']}: {p['expect']} {'reproduced' if ok else 'not reproduced'}",
+                            resp.exchange_ids, excerpt_status(resp))
     flag = p["flag"]
     ok = False
     note = f"cookie {p['cookie']!r} no longer set"

@@ -31,7 +31,9 @@ from typing import Any
 
 from src.greybox_web.netguard import (
     ExchangeData,
+    BudgetExhausted,
     GuardedHttpClient,
+    RunCancelled,
     ScopeViolation,
     _RateLimiter,
     parse_ip,
@@ -154,7 +156,33 @@ class GuardedNet:
         return raw, "custom", None
 
     async def tls(self, host: str, port: int, *, prov: Mapping[str, Any],
-                       server_name: str | None = None) -> TlsResult:
+                  server_name: str | None = None,
+                  minimum_version: str | None = None,
+                  maximum_version: str | None = None,
+                  ciphers: list[str] | tuple[str, ...] | None = None) -> TlsResult:
+        """Bounded TLS negotiation; version names are TLSv1 through TLSv1.3.
+
+        Cipher input is at most 16 literal OpenSSL suite names, not an OpenSSL
+        expression. It requires an explicit maximum <= TLSv1.2: Python cannot
+        restrict TLS 1.3 suites. No caller-supplied contexts, trust roots or keys.
+        ``offered`` describes local ClientHello capability, not remote support.
+        Cancellation and exhausted budgets still propagate, with an audit denial.
+        """
+        try:
+            return await self._tls(host, port, prov=prov, server_name=server_name,
+                                   minimum_version=minimum_version,
+                                   maximum_version=maximum_version, ciphers=ciphers)
+        except (RunCancelled, BudgetExhausted, asyncio.CancelledError) as exc:
+            ex = ExchangeData(method="TLS", url=f"tls://{host}:{port}", scheme="tcp",
+                              host=host, port=port, **prov)
+            reason = "budget_exhausted" if isinstance(exc, BudgetExhausted) else "run_cancelled"
+            await self._refuse(ex, reason)
+            raise
+
+    async def _tls(self, host: str, port: int, *, prov: Mapping[str, Any],
+                   server_name: str | None, minimum_version: str | None,
+                   maximum_version: str | None,
+                   ciphers: list[str] | tuple[str, ...] | None) -> TlsResult:
         """Handshake with ``host:port`` and describe the certificate. Same admission
         as :meth:`GuardedNet.tcp` (scope, proxy, address policy, budget, pacing);
         nothing is sent after the handshake. A second handshake validates the chain
@@ -165,17 +193,38 @@ class GuardedNet:
         ex = ExchangeData(method="TLS", url=f"tls://{host}:{port}", scheme="tcp",
                           host=host, port=port, **prov)
         res = TlsResult(host=host, port=port, state="blocked")
-        addr, _ = await self._admit(host, port, ex, res)
+        sni = server_name if server_name is not None else (
+            None if parse_ip(host) is not None else host)
+        preason = None
+        if sni is not None:
+            import re
+            if (not isinstance(sni, str) or len(sni) > 253 or not sni or sni != sni.strip()
+                    or (parse_ip(sni) is None and any(
+                        not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                        for label in sni.removesuffix(".").split(".")))):
+                preason = "invalid_server_name"
+            elif not self.scope.check_endpoint(sni, port, "tcp").allowed:
+                preason = "server_name_not_in_scope"
+        addr, _ = await self._admit(host, port, ex, res, preason)
         if addr is None:
             return res
-        sni = server_name or (None if parse_ip(host) is not None else host)
         started = time.monotonic()
+        ctx, offered, option_error = _tls_context(minimum_version, maximum_version,
+                                                 ciphers)
+        res.offered = offered
+        if option_error:
+            res.state, res.reason = option_error
+            ex.error = res.reason
+            import json
+            ex.response_body = json.dumps(res.as_dict()).encode()
+            ex.content_type = "application/json; x-vigilo=tls"
+            res.exchange_id = await self._record(ex)
+            return res
 
         async def handshake(verify: bool):
-            ctx = ssl.create_default_context()
-            if not verify:
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
+            # The trust control uses the identical bounded negotiation options.
+            ctx.check_hostname = verify
+            ctx.verify_mode = ssl.CERT_REQUIRED if verify else ssl.CERT_NONE
             async with self._sem:
                 await self._rate.acquire()
                 self.client.budget.check_cancel()
@@ -203,7 +252,9 @@ class GuardedNet:
         except (asyncio.TimeoutError, TimeoutError):
             res.state = "filtered"
         except ssl.SSLError as exc:
-            res.state, res.reason = "not_tls", str(exc)[:160]
+            # Local inability was checked without IO. A remote handshake failure
+            # is not proof of a particular server policy (or even of TLS support).
+            res.state, res.reason = "not_tls", (exc.reason or "tls_handshake_failed")[:80]
         except OSError as exc:
             res.state, res.reason = "error", type(exc).__name__
         if res.state == "ok":
@@ -212,9 +263,9 @@ class GuardedNet:
                 await handshake(True)
                 res.trusted = True
             except ssl.SSLCertVerificationError as exc:
-                res.trusted, res.trust_error = False, (exc.verify_message or str(exc))[:160]
+                res.trusted, res.trust_error = False, f"certificate_verify_failed:{exc.verify_code}"
             except (ssl.SSLError, OSError, asyncio.TimeoutError) as exc:
-                res.trusted, res.trust_error = False, str(exc)[:160]
+                res.trusted, res.trust_error = False, type(exc).__name__
         res.duration_ms = ex.duration_ms = int((time.monotonic() - started) * 1000)
         ex.error = None if res.state == "ok" else res.state
         import json as _json
@@ -321,11 +372,15 @@ class GuardedNet:
 
 @dataclass
 class TlsResult:
-    """One TLS handshake: what the service presented. No application data sent."""
+    """TLS negotiation plus trust control, without application data.
+
+    ``invalid`` means malformed options, ``unsupported`` a locally unavailable
+    offer. Neither is remote rejection. Existing transport states are unchanged.
+    """
 
     host: str
     port: int
-    state: str                       # ok | blocked | closed | filtered | error | not_tls
+    state: str
     reason: str | None = None
     resolved_ip: str | None = None
     protocol: str | None = None
@@ -335,10 +390,84 @@ class TlsResult:
     trust_error: str | None = None
     exchange_id: int | None = None
     duration_ms: int | None = None
+    offered: dict[str, Any] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         from dataclasses import asdict
         return {k: v for k, v in asdict(self).items() if v is not None}
+
+
+def _tls_context(minimum, maximum, ciphers):
+    """Build and locally dry-run a ClientHello before opening any socket.
+
+    Deprecated/compiled-out versions and suites disabled by local security policy
+    must not be mistaken for server refusal. Never lower OpenSSL's security level.
+    """
+    import re
+    import ssl
+    import warnings
+
+    versions = {"TLSv1": ssl.TLSVersion.TLSv1, "TLSv1.1": ssl.TLSVersion.TLSv1_1,
+                "TLSv1.2": ssl.TLSVersion.TLSv1_2, "TLSv1.3": ssl.TLSVersion.TLSv1_3}
+    invalid = (None, None, ("invalid", "invalid_negotiation_options"))
+    if any(v is not None and (not isinstance(v, str) or v not in versions)
+           for v in (minimum, maximum)):
+        return invalid
+    if minimum and maximum and versions[minimum] > versions[maximum]:
+        return invalid
+    if ciphers is not None and (
+            not isinstance(ciphers, (list, tuple)) or not 1 <= len(ciphers) <= 16
+            or any(not isinstance(c, str) or len(c) > 80
+                   or not re.fullmatch(r"[A-Za-z0-9_-]+", c) for c in ciphers)):
+        return invalid
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        if minimum:
+            ctx.minimum_version = versions[minimum]
+        if maximum:
+            ctx.maximum_version = versions[maximum]
+    if ctx.minimum_version > ctx.maximum_version > 0:
+        return invalid
+    offered = {"minimum_version": ctx.minimum_version.name,
+               "maximum_version": ctx.maximum_version.name,
+               "ciphers": [], "client_hello_available": False,
+               "tls13_cipher_selection": False}
+    if ciphers is not None:
+        if not maximum or versions[maximum] > ssl.TLSVersion.TLSv1_2:
+            return None, offered, ("unsupported", "tls13_cipher_selection_unavailable")
+        try:
+            ctx.set_ciphers(":".join(ciphers))
+        except ssl.SSLError:
+            return None, offered, ("unsupported", "client_cipher_unavailable")
+        # set_ciphers silently ignores unknown list members: require all of them.
+        known = {c["name"] for c in ctx.get_ciphers() if c["protocol"] != "TLSv1.3"}
+        if not set(ciphers) <= known:
+            return None, offered, ("unsupported", "client_cipher_unavailable")
+    outgoing = ssl.MemoryBIO()
+    try:
+        obj = ctx.wrap_bio(ssl.MemoryBIO(), outgoing, server_side=False,
+                           server_hostname="capability.invalid")
+        obj.do_handshake()
+    except ssl.SSLWantReadError:
+        offered["client_hello_available"] = True
+    except ssl.SSLError:
+        return None, offered, ("unsupported", "client_negotiation_unavailable")
+    # Decode only our own bounded ClientHello, not untrusted server bytes. Suite
+    # IDs on the wire exclude locally disabled suites that get_ciphers may list.
+    hello = outgoing.read()
+    offset = 5 + 4 + 2 + 32  # record, handshake, legacy version, random
+    offset += 1 + hello[offset]  # session ID
+    length = int.from_bytes(hello[offset:offset + 2], "big")
+    ids = {int.from_bytes(hello[i:i + 2], "big")
+           for i in range(offset + 2, offset + 2 + length, 2)}
+    offered["ciphers"] = [c["name"] for c in ctx.get_ciphers()
+                          if c["id"] & 0xffff in ids][:128]
+    if ciphers is not None and not set(ciphers) <= set(offered["ciphers"]):
+        return None, offered, ("unsupported", "client_cipher_unavailable")
+    return ctx, offered, None
 
 
 def describe_certificate(der: bytes) -> dict[str, Any]:
@@ -418,8 +547,13 @@ class ToolNet:
         return await self._net.resolve(name, prov=self._prov)
 
     async def tls(self, host: str, port: int, *,
-                  server_name: str | None = None) -> TlsResult:
-        return await self._net.tls(host, port, prov=self._prov, server_name=server_name)
+                  server_name: str | None = None,
+                  minimum_version: str | None = None,
+                  maximum_version: str | None = None,
+                  ciphers: list[str] | tuple[str, ...] | None = None) -> TlsResult:
+        return await self._net.tls(host, port, prov=self._prov, server_name=server_name,
+                                   minimum_version=minimum_version,
+                                   maximum_version=maximum_version, ciphers=ciphers)
 
 
 __all__ = ["GuardedNet", "ToolNet", "TcpResult", "TlsResult", "DnsResult",

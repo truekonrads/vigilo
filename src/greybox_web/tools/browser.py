@@ -163,11 +163,20 @@ class _Call:
 class BrowserSession:
     """One headless Chromium per run; one context (cookie jar) per identity."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, proxy_server: str | None = None) -> None:
         self._pw = None
         self._browser = None
         self._contexts: dict[str, Any] = {}
         self._lock = asyncio.Lock()
+        # Only browser_transport's bounded loopback experiment supplies this.
+        # Ordinary tools retain their dead proxy and routed guarded transport.
+        if proxy_server:
+            proxy = urlsplit(proxy_server)
+            if (proxy.scheme != "http" or proxy.hostname != "127.0.0.1"
+                    or not proxy.port or proxy.username or proxy.password
+                    or proxy.path or proxy.query or proxy.fragment):
+                raise ValueError("browser experiment proxy must be literal loopback HTTP")
+        self._proxy_server = proxy_server
 
     async def _ensure_browser(self):
         if self._browser is not None:
@@ -184,8 +193,10 @@ class BrowserSession:
             headless=True, env=env,
             # Fail-closed network: everything is answered by the route handler; a
             # request that escaped it resolves nowhere and reaches a dead proxy.
-            proxy={"server": "http://127.0.0.1:9"},
-            args=["--host-resolver-rules=MAP * ~NOTFOUND",
+            proxy={"server": self._proxy_server or "http://127.0.0.1:9",
+                   **({"bypass": "<-loopback>"} if self._proxy_server else {})},
+            args=["--host-resolver-rules=MAP * ~NOTFOUND" +
+                  (", EXCLUDE 127.0.0.1" if self._proxy_server else ""),
                   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                   "--disable-background-networking", "--disable-component-update",
                   "--disable-default-apps", "--disable-sync", "--no-first-run",

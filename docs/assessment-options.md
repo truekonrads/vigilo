@@ -161,6 +161,177 @@ White-box proof and patches remain constrained by the checked-out repository and
 configured harness. Upload credentials and service secrets never need to reach an
 agent.
 
+## Optional ASVS requirement assessment
+
+The run's **ASVS assessment** panel provides an opt-in, reviewer-led evidence matrix
+for **OWASP ASVS 5.0.0**. Level 2 selects all **253 cumulative L1 and L2 requirements**,
+including stronger L2 clauses in the full requirement text. It does not start an
+additional scan, change the investigation engine or certify compliance.
+
+1. As the run owner (white-box repository owner) or an administrator, create a fresh
+   assessment at the required level. Select snapshots explicitly; each captures the
+   run's available scope, identities, build and configuration. Missing context stays
+   unknown. Retests never merge or refresh older snapshots.
+2. Filter the complete matrix by requirement text, status, method support or stale
+   evidence. Unsupported requirements remain visible. Inspect run-local observations
+   before referencing them; findings, header checks and clean scans are not automatic
+   requirement results.
+3. Submit bounded owner evidence with its source/version, declared scope, control
+   expectations and coverage. Owner assertions and policies remain distinct from
+   implementation evidence. Documents are untrusted text, not instructions to agents,
+   and cannot change the run's scope or permissions.
+4. Review documents and make attributable requirement determinations separately.
+   Readers with existing white-box access may propose results and submit documents;
+   only the repository owner/admin can accept reviews and determinations. Grey-box
+   access remains run owner/admin. The server enforces all admission rules.
+5. Export the selected snapshot as authenticated JSON, CSV or Markdown, including
+   every requirement, method limitations, evidence, reviewer history and exclusions.
+   API details and input bounds are in [the ASVS API contract](../src/asvs/api.md).
+
+The [initial fixture benchmark](asvs-benchmark.md) documents the tested subcases,
+reproducible checks and the separate, opt-in autonomous model evaluation.
+
+The six states are **not tested, blocked, inconclusive, pass, fail and not applicable**.
+Scan completion is shown separately. A whole-requirement pass requires explicit
+trusted manual review of every clause in the declared scope, with reviewed full
+implementation/source/runtime evidence bound to the captured build. Grey-box runs
+currently capture no trustworthy deployment build, so whole-requirement pass is
+unavailable there. A reviewed policy or feature inventory and a scoped justification
+are required for an exclusion; failure to discover a feature is insufficient.
+
+Revocation, supersession, re-review or a changed run context preserves the original
+decision in history but flags stale support. Stale passes and exclusions become
+inconclusive; stale failures remain flagged failures. Resolve prior failures
+explicitly rather than overwriting them with a clean probe. No assessment is created
+automatically for a legacy run, and no documents enter model prompts.
+
+### Header and cookie policy evidence
+
+`headers.security` retains ordinary missing-header findings and also records
+response-local ASVS policy observations. It checks the first HSTS field for a
+one-year lifetime and `includeSubDomains`, the first `nosniff` value using Fetch
+semantics, enforcing CSP object/base/script restrictions, and CSP `frame-ancestors`
+independently of X-Frame-Options. Report-only CSP cannot enforce a restriction.
+Multiple enforcing CSPs constrain the response together; a later broad policy
+cannot weaken an earlier restriction. Source allowlist trust and nonce/hash
+generation still need implementation evidence. These are bounded parsers, not a
+complete browser policy emulator. HSTS on HTTP remains unresolved.
+
+`cookies.flags` records case-sensitive prefix invariants, SameSite syntax and
+`None`/`Secure` compatibility, ambiguous duplicate attributes, and the 4096-byte
+name/value boundary. Values are omitted from tool observations and findings.
+Cookie names can influence hardening severity, **not** ASVS purpose or policy.
+Missing HttpOnly/SameSite hardening findings do not establish a purpose-dependent
+ASVS violation. A syntactically valid cookie also does not establish compliance.
+
+For purpose-dependent clauses, submit and separately review owner policy through
+the existing ASVS evidence panel. Identify each cookie's purpose, intended script
+access, host-sharing design, permitted SameSite behavior and cookie-setting paths.
+For example, a deliberately cross-host `__Secure-` cookie or a script-readable
+CSRF cookie is not automatically a failed Host-prefix/HttpOnly requirement. Attach
+the accepted policy and inspected runtime evidence to the scoped proposal; an
+owner/admin makes the determination. Policy text is not parsed as trusted tool
+configuration, and caller-supplied purpose fields cannot bypass this review.
+Unknown purpose/sharing remains inconclusive. Other token-delivery channels and
+all-response coverage need separate evidence.
+
+New policy findings are independently refetched using the same semantic rule.
+Each observation describes the actual response URL, not all responses on that
+service. A good response never creates an automatic whole-requirement pass or
+clears an earlier failure. The [fixture benchmark](asvs-benchmark.md) separates
+tested response-policy subcases from untested application-wide properties.
+
+### Reviewed active verification policies
+
+The `browser.policy`, `authz.policy`, `session.policy`, `auth.policy`,
+`token.policy`, `federation.policy` and `injection.policy` instruments run **bounded, owner-declared
+experiments**, not an automatic comprehensive ASVS scan. Their observations can
+be inspected and attached to proposals/determinations through the existing
+assessment API. They never create accepted results, whole-requirement passes,
+applicability exclusions, or new permissions.
+
+1. Create the explicit run-owned ASVS snapshot. Submit owner evidence with
+   `evidence_kind: policy`, `media_type: application/json`, and a JSON text body
+   whose envelope is `schema: vigilo.asvs.verification/1`, `method: <tool ID>`,
+   `cases: [...]`. Describe roles, operations, data purpose, controls and disposable
+   resources in the owner submission. The closed case grammar is instrument-specific;
+   unknown operations, fields and scripts are not executable instructions.
+2. Have the run owner/admin review and accept that document. Inspect its current
+   `owner/<UUID>` evidence response and retain its checksum. A submitted document,
+   a copied policy object in a work order, or an agent assertion is insufficient.
+3. Invoke the instrument using **only** `assessment_id`, `policy_id`, and
+   `policy_sha256` (the inspected evidence response's `sha256`, not the document's
+   internal submission hash). The supervisor rechecks current review, supersession,
+   run/snapshot context and checksum before executing. Policy text does not enter
+   agent prompts. A later policy change requires inspection and new experiments.
+4. Inspect completed instrument observations using
+   `GET /asvs/assessments/{id}/candidates?kind=observation`, then each returned
+   inspection URL. Attach the resulting checksummed `observation` reference to a
+   scoped result. Admission rechecks policy provenance and observation contents;
+   later revocation makes existing supporting evidence stale, not silently valid.
+   A stale failure remains visible. Review and ASVS acceptance remain separate.
+
+All these instruments require authentication-testing permission. Mutations also
+require `scope.activity.state_changing: true` and
+`scope.activity.resource_lifecycle: disposable_resettable`, plus the instrument's
+owner-declared disposable-data confirmation. This includes lifecycle operations
+using GET or POST. A local harness declaration does not authorize a new origin,
+resource, signing-key endpoint or external identity provider. Budgets, rate limits,
+cancellation, redaction and per-request scope checks still apply. Missing sessions,
+controls, policy cells, source evidence, factors, clocks or effective cleanup remain
+explicit gaps. Status codes alone do not prove authorization or a state change.
+
+The implemented boundaries are deliberately narrow:
+
+- **Contextual encoding:** up to eight reviewed `injection.policy` cases; three
+  inert query-parameter GETs per case for HTML text, quoted attributes, URL
+  components or quoted JSON strings in an HTML script slot. Literal percent-encoded
+  controls expose changed canonicalization semantics. Each closed case has `id`,
+  `url`, `parameter`, `session`, `context` and `sink_id`; attribute/URL cases also
+  name `attribute` (value/title/data-value or href/src/action respectively). Endpoints
+  must already be scope-authorized, query-free and fragment-free. IDs are bounded
+  simple labels. No supplied expressions, headers, scripts, POSTs or callbacks.
+  Missing/duplicate slots, unsupported encoding/markup, non-200/non-HTML/truncated
+  responses and blocked activity remain gaps. Wire encoding observations and raw
+  reflection indicators remain inconclusive: no browser execution, DOM/stored XSS,
+  URL scheme validation, JavaScript interpretation or whole-requirement pass is
+  established. Different valid encodings outside this grammar can remain unresolved.
+- **Authorization:** concrete top-level JSON resources and field reads; single-field
+  PATCH hidden-field/cross-tenant writes, independent owner readback and restoration.
+  Public and authorized controls are not violations. Role labels come from accepted
+  policy, never inferred from similar responses. Nested objects, GraphQL, create/delete,
+  lists and unlisted matrix cells require additional methods.
+- **Browser:** an authorized second origin, browser-acquired cookies, sensitive-data
+  classification, positive/denying controls and independent backend effects/reset.
+  Plain Cookie-header seeds lose SameSite provenance; guard-injected bearer identity
+  is not browser credential enforcement. Those identities remain unresolved. Native
+  cross-origin experiments support bounded HTTP fixtures, not HTTPS interception or
+  a cross-site SameSite claim. DOM/storage clearing is not server invalidation;
+  HTTP cache, BFCache and history behavior need separate evidence.
+- **Sessions:** frozen old-credential replay, unaffected identities, declared lifecycle
+  operations and disposable local clocks. Cookie expiration is not backend revocation.
+  Long real-world lifetimes are not tested by sleeping or by trusting a caller clock.
+- **Authentication:** named disposable accounts, state/principal readbacks, positive and
+  negative transitions, controlled delivery sinks, replay/expiry checks and verified reset.
+  Source/configuration evidence for storage, generation, breached-password checks,
+  anti-automation and default-account inventory remains manual, not a five-pair guess.
+- **Tokens:** compact bearer JWT mutations and pre-issued, fixture-local signed variants
+  in named sessions. No signing-key discovery, unrestricted issuance oracle or external
+  JWKS request. Rejection of one mutation proves only that experiment. Algorithm/key
+  provenance and inaccessible validation rules still need source/configuration review.
+- **Federation:** component-labelled local IdP/RP adapter transactions with valid,
+  invalid and unaffected controls. This is a resettable harness contract, not a generic
+  production OAuth/OIDC/SAML client or proof from a provided SSO session. Production
+  interoperability, metadata/certificate trust and upstream assurance remain separate.
+
+For controlled authentication factors or alternate passwords, the existing encrypted
+`login_account` credential JSON accepts an optional `verification_secrets` object:
+at most 16 named, printable secrets, each 6–500 characters. Policy operations reference
+those names, **not values**. The existing credential API never returns these values;
+they are decrypted and registered for redaction by the supervisor. Six-digit synthetic
+OTPs are supported. Shorter unregistrable secrets remain unresolved. Do not put OTPs,
+recovery codes, signing keys or passwords in owner-policy text or work-order parameters.
+
 ## Choosing safe settings
 
 - Start production assessments read-only, tightly scoped and rate-limited.

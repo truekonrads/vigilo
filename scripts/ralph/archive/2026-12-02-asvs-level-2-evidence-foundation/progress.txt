@@ -1,0 +1,504 @@
+# Ralph Progress Log
+Started: 2026-12-02
+Feature: ASVS Level 2 evidence foundation (ASVS-01 through ASVS-05)
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+
+## Codebase Patterns
+- Backend is Python/SQLAlchemy/FastAPI; run targeted tests with uv and the declared extras.
+- Web is React/TypeScript/Vite; `npm run build` includes tsc --noEmit; `npm test` uses Vitest.
+- Existing grey-box completion tracks discovered surfaces, not ASVS compliance. Keep these concepts separate.
+- Ralph helper is reviewed upstream ampcode/amp-contrib code stored in `.amp/in/orb-backup/ralph/scripts/ralph-tasks`; invoke with bash and TMPDIR under `.amp/in/orb-backup/ralph/tmp`.
+- Implementation stays in this checkout. Fresh subagents perform bounded Ralph iterations. Do not push without approval.
+
+## Scope
+Implement ASVS-01–05 from the thread artifact, keeping the adaptive engines and existing safety controls. The initial milestone is an honest requirement/evidence matrix, not full Level 2 automated verification.
+Baseline: ASVS 5.0.0, 345 requirements, 253 cumulative L1+L2 requirements before applicability.
+Task state lives in refs/ralph/features and the active feature ID is in scripts/ralph/parent-task-id.txt.
+
+## task-001 — ASVS-01: pinned shared catalogue (2026-12-02)
+- Queried the reviewed Ralph helper's ready task description; performed only task-001.
+- Added stdlib-only src.asvs, callable from either assessment mode without importing
+  src.webapi, src.greybox_web, SQLAlchemy, FastAPI, or Pydantic. Public entry point:
+  get_catalogue("5.0.0"); immutable requirements/provenance; get("V3.4.1"), select(2),
+  mappings_for("V3.4.1"). Exact CSV IDs only; explicit UnknownRequirement and
+  UnsupportedVersion errors, no alias/version fallback. Integrity checked on load.
+- Verified official release provenance with GitHub's tag ref and git ls-remote:
+  actual tag v5.0.0_release, commit 5cf9b032440be53ce345ab3c130fda46ba1ce7a2.
+  v5.0.0 is not the release tag. Downloaded release-tag CSV and independently
+  compared pinned-commit raw source byte-for-byte with the bundled file: identical.
+  Prior supplied CSV also matches SHA-256
+  98c8fe911b9edb403af8ee05d3ce8201ecac2659e313b053890a62847cdcf680.
+- Preserve every full requirement field verbatim; 345 unique requirements;
+  cumulative L1=70, L2=253, L3=345 before applicability. Tests explicitly retain
+  stronger L2 clauses within L1 requirements V2.2.1, V3.4.1, V5.2.2.
+- Bundled upstream CC-BY-SA-4.0 licence and OWASP attribution; documented in
+  package README and root NOTICE. Initial wheel smoke found the existing data/
+  ignore rule excluded assets. Added a narrow source-data exception and Docker
+  exceptions for ASVS licence/README; rebuilt wheel and confirmed both resources.
+- Inspected registered ToolSpec contracts and actual headers.security/cookies.flags
+  handlers before adding eight explicitly PARTIAL requirement associations, with
+  per-method scope and missing clauses. All other 337 requirements explicitly
+  unsupported (including white-box methods not reviewed as ASVS verifiers).
+  No verdict field/evaluation, applicability decision, or execution behavior.
+- Permanent public-contract tests cover every source field, provenance, counts,
+  levels, embedded L2 clauses, unknown IDs/versions, unsupported mappings, exact
+  method registry references, immutable records, corrupt bytes, and no-site-package
+  import/use in a separate Python process.
+- Verification (all exit 0 unless the initial corrected smoke noted above):
+  * uv run --extra webapi-test pytest tests/test_asvs_catalogue.py -q
+    => 34 passed, 1 warning in 0.13s.
+  * uv run --extra webapi --extra webapi-test pytest tests/test_asvs_catalogue.py
+    tests/greybox_web/test_tools_pentest.py tests/greybox_web/test_tools_imports.py -q
+    => 53 passed, 1 warning in 2.12s.
+  * Final .venv/bin/python -m pytest tests/test_asvs_catalogue.py
+    tests/greybox_web/test_tools_pentest.py tests/greybox_web/test_tools_imports.py -q
+    => 53 passed, 1 warning in 1.69s. Existing anyio CallSpec2 deprecation warning;
+    pytest-asyncio also reports unset fixture-loop-scope deprecation at startup.
+  * uv build --wheel --out-dir .amp/in/orb-backup/asvs-dist => success.
+    python3 -S wheel-only import/resource smoke => 345 total, 253 L2, licence
+    present, stdlib only (asserted import came from .whl).
+  * Pinned commit curl | cmp => identical. Before staging, git diff --check was
+    clean (untracked assets were not checked). git diff --cached --check exits 2:
+    upstream CSV line 347 and licence line 428 have a new blank line at EOF.
+    Intentionally preserve these official source bytes rather than normalize them.
+- uv initially normalized the pre-existing root lock/package version mismatch
+  (lock 2.0.0 vs pyproject 1.0.0); restored only that generated lock diff and
+  reran final tests directly in the provisioned venv. No dependency changes.
+- Scope/limitations: no persistence, APIs, UI, compliance verdicts, broad white-box
+  mapping claims, or full-suite run. No push or additional Ralph iteration.
+
+## task-002 — ASVS-02a: assessment/result persistence (2026-12-02)
+- Read progress and queried the reviewed helper with list-tasks --json using
+  TMPDIR=$PWD/.amp/in/orb-backup/ralph/tmp. Implemented only task-002.
+- Added src.asvs.models on the existing platform Base, registered from
+  src.webapi.models, plus additive/reversible migration 0026_asvs_assessments
+  after 0025_greybox_correlation. No extra engine, runtime behavior, API or UI.
+  src.asvs.get_catalogue remains stdlib-only and its import isolation tests pass.
+- Contract (details/examples in src/asvs/persistence.md):
+  * ASVSAssessment has mode plus mutually-exclusive real Run/GreyboxRun FKs,
+    ON DELETE CASCADE, parent indexes, pinned standard version/checksum and
+    cumulative selected level. Scope, identities, target build and configuration
+    are mandatory immutable JSON contexts: known/value or unknown/reason.
+    No implicit defaults or unknown-build equivalence. Retests create fresh IDs;
+    multiple snapshots per run preserve every old assessment/result.
+  * ASVSResult is a full append-only proposal OR accepted determination revision,
+    unique by assessment/requirement/kind/revision. Six exact states:
+    not_tested, blocked, inconclusive, pass, fail, not_applicable. Stores rationale,
+    required attributable actor user FK, time, evidence reference descriptors,
+    and mixed per-identity/clause/method subresults without flattening them away.
+    Assessment creation also has a required attributable user FK. No rows are
+    created for untouched requirements; highest determination revision determines
+    accepted state and absence derives not_tested. Proposals never imply acceptance.
+  * Access/lifecycle come only through the parent run's existing ACL, never an
+    assessment creator ACL. Required user FKs restrict deletion of attribution.
+    The subsequent service must authorize every parent access, reviewer acceptance,
+    evidence admission, revision ordering/conflicts, and resume idempotency. JSON
+    evidence references are not an admission policy or inferred compliance claim.
+- Immutability enforced on ordinary Session/AsyncSession flush; JSON is recursively
+  frozen after flush/load, including detached caller-owned input containers.
+  Table-scoped Engine guards also reject ORM/Core UPDATE/DELETE and legacy bulk
+  updates, which otherwise bypass flush events. Raw SQL/bulk INSERT validation and
+  deliberate private lifecycle bypass remain administrative trust boundaries;
+  this is not a database-trigger or tamper-proof audit/GRC subsystem.
+- Both existing deletion paths explicitly clean assessment/results before deleting
+  parents for SQLite installations with FKs disabled; real FK cascades work with
+  FKs enabled and keep the other mode's assessments intact.
+- FK-on tests initially exposed existing parent user UUID storage mismatch:
+  fastapi-users users.id is hyphenated GUID on SQLite, while existing parent
+  user columns use hex sa.Uuid. New ASVS user FKs correctly use GUID (also UUID on
+  PostgreSQL). Fixtures seed existing parents with FK-valid string literals rather
+  than disable FKs or change unrelated existing user columns. Initial optional
+  adapter import-order issue was fixed before rerunning checks. Corrected two
+  test inputs after inspection (actual L3 ID V1.2.10; explicit invalid grey parent).
+- Existing migration test hardcoded old head 0025; changed it to the already-used
+  _migration_head(cfg), preserving its real upgrade/downgrade/version assertion.
+- Exact final checks (exit 0):
+  * .venv/bin/python -m pytest tests/test_asvs_catalogue.py
+    tests/test_asvs_persistence.py tests/webapi/test_migrations.py
+    tests/webapi/test_deletion.py tests/greybox_web/test_api_runs.py
+    tests/greybox_web/test_api_targets.py -q --tb=short
+    => 159 passed, 3 warnings in 52.08s.
+  * .venv/bin/python -m pytest tests/test_asvs_persistence.py -q --tb=short
+    => 52 passed, 1 warning in 8.28s.
+  * Tests cover both modes, opt-in legacy behavior, sparse results, retest isolation,
+    full six-state revision history, user attribution, mixed subresults/evidence,
+    invalid mode/exclusive parents/missing parent and users, invalid catalogue/
+    context/requirement/state/revision, duplicate revision rejection, scalar/delete/
+    nested/bulk/Core immutability, direct FK run cascades, and both real async
+    cleanup paths with SQLite foreign_keys ON and OFF.
+  * Migration tested on a populated simulated 0025 schema with foreign_keys ON,
+    upgrade/idempotence/downgrade/re-upgrade, schema/FK/check parity, data retention,
+    subsequent ORM writes and run cascade, plus PRAGMA foreign_key_check.
+    PostgreSQL model table/index DDL and migration upgrade/downgrade SQL compiled
+    with UUID, timezone timestamps, constraints and all 3 cascades asserted.
+    No local PostgreSQL server process/client was present; no live PostgreSQL test.
+  * git diff --check clean before staging; staged whitespace check recorded at commit.
+- Existing warnings: pytest-asyncio unset fixture-loop scope, anyio CallSpec2
+  deprecation, and FastAPI/Starlette 422 constant deprecation. Initial combined
+  regression run was 154 passed/1 stale-head assertion failure; final rerun above
+  passes after the version assertion update. No dependency/lock changes, full
+  suite run, production migration, push, or next Ralph iteration.
+
+## task-003 — ASVS-02b: authenticated scoped result service/API (2026-12-02)
+- Read progress, persistence contract and models, then queried the reviewed helper
+  with TMPDIR under .amp/in/orb-backup/ralph/tmp. Performed only task-003; no agents.
+- Added shared src.asvs.service and authenticated src.asvs.api, registered in the
+  existing app. Endpoint/input/ACL/storage contracts are in src/asvs/api.md.
+  Explicit assessment POST only; legacy reads and run completion create nothing.
+  Snapshots derive from run fields, never mutable target/job/repository settings.
+  Missing white-box scope/identities/configuration and grey-box build stay unknown.
+  New observations reject changed parent run contexts; old snapshots/history remain.
+- Read/propose inherits existing run ACL. Snapshot creation and determinations
+  require repository owner/admin (white-box) or run owner/admin (grey-box).
+  Shared repository readers can propose but cannot accept. Authenticated actor is
+  always the accepting reviewer, never client-provided/model-auto attribution.
+  Grey-box feature flag gates direct assessment and evidence IDs as well as lists.
+- Six-state sparse matrix, full selected text and histories; proposals cannot alter
+  accepted state. Bounded method/scope/clause/identity/rationale inputs preserve
+  mixed observations. Unknown roles/methods/IDs/version and unsupported evidence
+  kinds fail closed. Whole-requirement pass (also a pass proposal) is deliberately
+  rejected: current partial scan/report/header evidence cannot prove all clauses.
+  Manual review is not a bypass for the absent task-004 owner/source intake.
+- Admission resolves existing run-owned DB exchanges (completed header-only
+  observations), fixed-name safe white-box report deliverable, or same-snapshot/
+  requirement proposal references. No caller verification/text/exchange-list
+  claims, arbitrary paths, URLs, fetches, owner uploads or finding status inference.
+  Server redacts, versions and checksums evidence and retains immutable copies;
+  report source bytes also have SHA-256. Stale checksums get 409. Proposal pointers
+  alone cannot substantiate a failure; reviewers interpret real candidate evidence.
+- Client UUID idempotency is actor/resource/payload-bound; per-kind expected_revision
+  plus existing DB unique constraint prevents lost updates, with the existing
+  SQLite writer lock. Exact resumes retain original records after evidence changes.
+  UTC serialization corrected SQLite aware/naive timestamp drift found by tests.
+- Accepted aggregate failures AND failing mixed subresults cannot be silently
+  replaced by clean/unresolved observations. Explicit reviewed resolution must
+  address every outstanding failure decision UUID with a bounded rationale; all
+  prior evidence/history stays intact. Existing schema stores server-only audit
+  metadata as a tagged review_context subresult; API separates review_context from
+  observed subresults so consumers do not count it as an observed clause.
+- Added 62 both-mode public API cases: owner/admin/private/shared-reader ACL,
+  opt-in/full matrix/retests, target-vs-run snapshot isolation and changed-run
+  rejection, all six states including fail-closed whole pass, mixed observations,
+  independent proposal/acceptance and attribution, history/failure resolution,
+  concurrent revision conflicts and identical-ID resume, nonexistent/cross-run/
+  cross-snapshot/wrong-requirement evidence, stale checksums, redaction, blocked/
+  missing evidence, symlink refusal, forged reviewer/source/verification claims,
+  invalid IDs/version/role/method/kind and insufficient scope/rationale.
+- Exact final checks, all exit 0:
+  * .venv/bin/python -m pytest tests/greybox_web/test_asvs_api.py
+    tests/test_asvs_catalogue.py tests/test_asvs_persistence.py
+    tests/webapi/test_migrations.py tests/webapi/test_deletion.py
+    tests/greybox_web/test_api_runs.py tests/greybox_web/test_api_targets.py
+    tests/greybox_web/test_tools_pentest.py tests/greybox_web/test_tools_imports.py
+    -q --tb=short => 240 passed, 3 warnings in 99.62s.
+  * .venv/bin/python -m compileall -q src/asvs/service.py src/asvs/api.py
+    tests/greybox_web/test_asvs_api.py => success.
+  * git diff --check => clean before staging; staged whitespace checked at commit.
+- Initial new API run: 48 passed/8 timestamp-idempotency failures; normalized UTC
+  serializer fixed the cause, not assertions. Intermediate combined run passed
+  215 tests before six added mixed-failure/run-revision/evidence-negative cases.
+  Existing anyio/pytest-asyncio/FastAPI 422 deprecation warnings remain.
+- Limitations: no whole pass evidence intake yet, no live PostgreSQL contention
+  testing, full suite, UI/export/upload, production migration, push or next task.
+  Existing owner/admin review is the trust boundary, not proof a human read content;
+  existing redaction cannot recognize every unlabeled secret. No schema/dependency
+  changes. Task completion/helper progress follow the implementation commit.
+
+## task-004 — ASVS-03: reviewed owner evidence/applicability (2026-12-02)
+- Read progress.txt, API/persistence contracts and result service; queried only
+  ready tasks with the reviewed helper and TMPDIR under
+  .amp/in/orb-backup/ralph/tmp. Performed only task-004, without new agents.
+- Added strict requirement/snapshot-linked JSON text attachment intake and separate
+  owner/admin review endpoints in src.asvs.api/owner. Text/plain, Markdown, JSON
+  and YAML only; 65,536 UTF-8 byte limit, bounded metadata and labels, no binary
+  media/control bytes, arbitrary properties, URL fetching, paths or execution.
+  Source/version/checksums, redacted untrusted text, declared scope/build, owner
+  roles/features/expectations, actors/times and full review history are exposed
+  for subsequent UI/export through the assessment GET. No document content enters
+  agent prompts or changes target permissions/snapshot identities.
+- Source-byte SHA-256 and redacted-content checksum are separate. Existing body,
+  registry and structural redaction run before persistence; raw bodies are not
+  retained. Unlabeled secrets are not guaranteed recognizable. Documents remain
+  untrusted and must be rendered as escaped text by the later UI.
+- Added one immutable ASVSOwnerEvidence event model and additive/reversible
+  migration 0027. Existing frozen JSON, append-only and both run-cleanup paths
+  cover submissions/reviews. Unique stream/revision and unique supersession guard
+  cross-process review/version conflicts; existing SQLite lock serializes writes.
+  Same actor/resource/payload UUID retries are idempotent. Changed/re-reviewed/
+  superseded/rejected evidence cannot be newly admitted through stale references;
+  historical result copies and exact retries remain intact.
+- Existing assessment ACL applies to all intake, history and references. Repository
+  readers may submit/propose only; acceptance remains owner/admin only. Explicit
+  not_applicable needs same-requirement reviewed policy/feature inventory and
+  justification. Missing documents/discovery remain gaps, never exclusions.
+- Enabled accepted whole pass only for trusted manual full-text/clause and declared
+  scope attestation, supported exclusively by reviewed full implementation/source/
+  runtime evidence matching this snapshot and its captured commit. All submitted
+  subcases must be manual-review pass. Assertions, policies, partial observations,
+  scan/report/headers, mismatched scope/build, unknown build and dangling/foreign/
+  rejected evidence cannot enable pass. All outstanding previous failure AND
+  blocked decision IDs need explicit reviewed resolution before pass. Histories
+  remain append-only. Grey-box has no captured build, so full pass stays disabled.
+- Semantic proof is impossible here: authentic owner/admin classification, full
+  coverage review and attestation are the explicit human trust boundary, not a
+  schema claim that source-like text implements a control. API/persistence docs
+  specify payloads, provenance, review/version history and UI/export boundaries.
+- Final exact check (exit 0): .venv/bin/python -m pytest
+  tests/greybox_web/test_asvs_api.py tests/test_asvs_catalogue.py
+  tests/test_asvs_persistence.py tests/webapi/test_migrations.py
+  tests/webapi/test_deletion.py tests/greybox_web/test_api_runs.py
+  tests/greybox_web/test_api_targets.py tests/greybox_web/test_tools_pentest.py
+  tests/greybox_web/test_tools_imports.py -q --tb=short
+  => 297 passed, 3 warnings in 144.17s. Prior final regression before adding
+  explicit historical blocked-resolution coverage also passed 297 in 146.31s.
+- Added 56 public API cases (both modes), including successful trusted full review,
+  failure/blocked resolution, ACL/readers, assertions-not-proof, justified exclusion,
+  redaction, changed evidence/review/version/run, hostile/unsupported/oversized
+  input and missing/cross-snapshot/wrong-requirement evidence. Persistence tests
+  exercise migration upgrade/idempotence/downgrade/re-upgrade, immutable body and
+  update guards, FK cascade and both real cleanup paths with FK on/off; PostgreSQL
+  migration SQL compiled. No live PostgreSQL contention or full-suite run.
+- compileall of src/asvs, migration 0027 and both changed test files succeeded;
+  git diff --check clean. Initial old API test run had 60 pass/2 failures because
+  undocumented exclusions are now intentionally rejected; adjusted those contract
+  tests to expect rejection. Initial combined run had 289 pass/3 failures from UUID
+  objects inside stored owner evidence copies; fixed JSON normalization. A focused
+  rerun had 54 pass/1 test-harness closed-connection failure, fixed by rebinding its
+  Alembic operation context. Final checks above pass without weakening guards.
+- Existing pytest-asyncio/anyio/FastAPI 422 deprecation warnings remain. No new
+  dependencies, UI/export implementation, production migration, push or next task.
+  Implementation commit precedes helper completion and progress append.
+
+## task-005 — ASVS-04a: complete matrix/report/export integration (2026-12-02)
+- Read progress, API/persistence/service/owner contracts; queried the reviewed
+  helper's list-tasks --json with TMPDIR=$PWD/.amp/in/orb-backup/ralph/tmp.
+  Implemented only task-005; no agents, UI implementation or next iteration.
+- Added shared src.asvs.reporting read/serialization/rendering for both modes.
+  Complete cumulative selected matrix (253 at L2), full requirement text/level,
+  per-mode partial/unsupported methods with scope/limitations, applicability,
+  scope/build/identities/configuration, provenance/checksum/licensing/attribution,
+  reviewer/evidence/subresult/review-context history and owner version/review
+  history are retained. Six-state effective totals sum to selected_count including
+  exclusions. Scan completion is explicitly independent, never ASVS coverage.
+- Resolved review concern without rewriting decisions: accepted_state/history
+  retain the original determination; current state is separately qualified by
+  stale/stale_reasons/context_stale. Owner rejection, successor versions, changed
+  review IDs (even accepted re-review), changed parent context and changed/missing
+  report/exchange observations invalidate current support. Stale pass/exclusions
+  become inconclusive; a stale failure remains a flagged failure. Applicability
+  becomes undetermined rather than retaining a stale exclusion. Totals reconcile
+  effective states; stale_count overlaps rather than introducing a seventh state.
+  Exact decision retries/evidence copies remain immutable. Database errors
+  propagate; only expected source-availability HTTP errors become stale reasons.
+- Authenticated GET /asvs/assessments/{id}/export/{json|csv|md}, with run ACL,
+  grey-box flag, UUID attachment names, no-store and nosniff. JSON matches the API;
+  CSV has one row per requirement and structured JSON cells for audit context/
+  histories. CSV formula prefixes (including whitespace/BOM bypasses) are
+  neutralized and quotes/newlines escaped. ASVS Markdown escapes HTML, links,
+  images, pipes and other metacharacters. Original owner secrets remain unstored;
+  existing structural/registry redaction and admission bounds are preserved.
+  Report/export output is limited to 16 MiB UTF-8 (413, never silent truncation).
+- Existing white-box/grey-box report reads and Markdown downloads accept explicit
+  ?assessment_id=<UUID>. Default opted-in reports expose separate snapshot indexes,
+  never select/merge a latest build; explicit selection includes one full matrix.
+  Foreign run/mode snapshots get 404 even when both are readable. Legacy runs
+  retain report shapes/bodies and do not get opted in. Existing scan status/exists
+  fields retain their meaning; selected ASVS can be downloaded before scan report
+  readiness. ASVS-composed reports redact the original scan body and omit it with
+  an explicit note when context changed, avoiding cross-build report composition.
+  Other artifacts/ZIPs are unchanged. No persistence schema or dependency changes.
+- UI handoff: assessment permissions expose read/propose/submit/review/determine/
+  export ACL booleans, separate from validity/admission; candidate_evidence points
+  to authenticated /asvs/assessments/{id}/candidates. Discovery returns bounded
+  100-item cursor pages of redacted exchange metadata/eligibility/inspection links,
+  or the fixed white-box report inspection link, plus existing grey findings URL.
+  Findings/report observations are candidates only, never automatic verdicts.
+  Bodies/credentials are not exposed by discovery; invalid/overflow cursors fail.
+  Detailed contracts and stale-state rules are in src/asvs/api.md/persistence.md.
+- Final exact check (exit 0): .venv/bin/python -m pytest
+  tests/greybox_web/test_asvs_api.py tests/test_asvs_catalogue.py
+  tests/test_asvs_persistence.py tests/webapi/test_migrations.py
+  tests/webapi/test_deletion.py tests/webapi/test_reports.py
+  tests/webapi/test_reports_bundle.py tests/greybox_web/test_api_runs.py
+  tests/greybox_web/test_api_targets.py tests/greybox_web/test_tools_pentest.py
+  tests/greybox_web/test_tools_imports.py -q --tb=short
+  => 345 passed, 3 warnings in 179.33s. Same combined suite before final candidate
+  cursor/metadata hardening and changed-context scan-body omission: 345 passed,
+  3 warnings in 179.13s. Focused intermediate selection: 29 passed, 137 deselected,
+  1 warning in 26.05s (report regressions excluded by that -k; final suite above
+  includes both complete existing report test modules).
+- Added 37 test cases across public both-mode report/export/ACL/legacy/candidate
+  contracts and utility boundaries. Cover current pass/exclusion revocation after
+  rejection/re-review/supersession/context change, immutable exact retries/history,
+  effective totals, all visible states, unsupported rows, missing observation
+  support, propagated DB failures from owner/source lookups, reader permissions,
+  cross-mode snapshots, flag/auth/foreign access, redaction, CSV/Markdown injection,
+  UTF-8 output bounds and candidate pagination. Grey-box full pass remains
+  unavailable because its build is unknown; existing public rejection tests remain.
+- Initial expanded API run: 135 passed/13 failed. Fixed shared timestamp/UUID JSON
+  normalization across FastAPI report and export serializers; corrected tests'
+  Markdown row counting, nonexistent V1.1.3 and wrong feature-flag variable.
+  Focused rerun after those fixes: 22 passed, 126 deselected in 21.01s.
+  No acceptance/evidence guard was weakened to fix a test.
+- compileall -q of src/asvs, changed grey-box API/schema, white-box report router
+  and API tests succeeds; git diff --check clean. Existing pytest-asyncio/anyio/
+  FastAPI 422 deprecation warnings remain. No full-suite/UI/browser/live PostgreSQL
+  run, production migration, push or next task. Human review is still the semantic
+  trust boundary, and redaction cannot recognize arbitrary unlabeled secrets.
+  Implementation commit precedes helper completion and helper progress append.
+
+## task-006 — ASVS-04b: usable assessment matrix and review UI (2026-12-02)
+- Read the reviewed helper's task-006 contract, API/persistence handoff, current
+  white-box RunDetail, grey-box ReportTab, authenticated client and shared UI.
+  One bounded iteration; no further agents/threads, backend edits or next tasks.
+- Added shared web/src/features/asvs client/types, assessment panel, requirement
+  review drawer and 18 permanent UI/model/client tests. White-box mounts the panel
+  independently of scan report readiness; grey-box ReportTab retains all original
+  scan loading/error/pending/ready behavior alongside the independent ASVS panel.
+  Legacy reads do not create or implicitly select snapshots. Creation/retest is
+  explicit, cumulative L1/L2/L3, server-captured context only; no build merging.
+- Complete full-text matrix (253 L2 rows) filters by ID/text, six current states,
+  method support and stale support. Totals, exclusions, unsupported/unresolved rows,
+  original accepted vs effective state, stale reasons, applicability, per-kind
+  revisions, full method limitations, immutable snapshot and OWASP provenance/
+  license remain inspectable. Scan completion is explicitly not ASVS certification.
+- Owner text/version/supersession intake is distinct from owner/admin review;
+  defaults are assertion/partial for submissions and rejected/partial for review.
+  Escaped text/JSON history retains reviewer/actor/time and immutable evidence
+  copies; no HTML, remote images, execution or agent context insertion. Candidate
+  discovery paginates real run-local observations. Inspection copies only the
+  public assessment/kind/id/checksum descriptor into a draft; backend re-resolves
+  evidence on save. Authenticated JSON/CSV/Markdown exports use Bearer fetch+Blob,
+  never query-string credentials or an unauthenticated download link.
+- Proposal defaults inconclusive, scoped observation blocked/manual_review/unknown.
+  Separate attributable determinations require server permissions. Multiple/mixed
+  subresults can be supplied with the advanced bounded JSON editor. Applicability
+  and explicit outstanding failure/blocked resolutions use public admission rules.
+  Pass proposals are disabled. Full pass requires a known white-box captured build,
+  explicit unchecked trusted-human attestation, exact backend requirement text,
+  declared scope and snapshot hash; backend still validates all supporting reviewed
+  full implementation/source/runtime evidence. Grey-box unknown build cannot pass.
+- Requests preserve UUID for exact uncertain-response retries, never auto-replay
+  writes, expose API errors/422, block stale 409 submissions until explicit refresh,
+  then require deliberate resubmission. Reader UI allows proposals/intake only;
+  backend enforces owner creation/review/determination even before snapshot selection.
+- Final exact checks: `npm --prefix web run build` succeeds (tsc and Vite; 6.08s),
+  `npm --prefix web test` => 29 files/316 tests passed (3.79s), including 18 new
+  ASVS checks; `git diff --check` clean. Existing large-bundle/SSR-router warnings
+  remain. Initial build needed npm ci (no installed tsc). Initial new UI test had
+  one wrong SSR option-attribute assertion; corrected to the actual option text,
+  retained selected/disabled checks; no product guard weakened. npm ci reported
+  14 existing dependency advisories; no unrelated dependency updates attempted.
+- Browser verification used agent-browser with real desktop pointer, 1280x900/DPR2,
+  supervised asvs-ui-api/asvs-ui-web services. Scratch FastAPI fixture uses actual
+  application routers, authentication, ACL, catalogue, SQLite persistence, evidence
+  admission/read model/export code. Only scan engine/mailer and source/HTTP/report
+  material are synthetic; no real target scan or model/compliance proof is claimed.
+  Fixture setup errors (.test email validation and incomplete stored grey scope)
+  were corrected only in disposable data/script, not product code. Fresh grey
+  assessment was then created through the UI using the normalized captured scope.
+- Live UI interactions: all six states rendered; filtered full clauses/exclusions;
+  inspected report/exchange/owner sources and attached checksum refs; submitted a
+  proposal (accepted pass unchanged); created an actual concurrent proposal over
+  HTTP, observed real 409, refreshed and explicitly resubmitted successfully;
+  submitted owner assertion text, separately reviewed accepted/partial, verified
+  injected img count zero; recorded full manual pass determination r2 through UI,
+  read back exactText=true/exactSnapshot=true; rejected supporting source through
+  separate UI review and observed current inconclusive vs accepted pass/stale.
+  Missing pass references returned backend 422 before the inspected full owner
+  reference was attached; subsequent exact attested decision succeeded normally.
+  Grey determination pass option stayed disabled. JSON/CSV/MD export buttons worked.
+  Legacy empty state, empty filter, reader creation403, disabled reader determination
+  and absent evidence-review controls verified. Parent independently confirmed
+  253 DOM rows, failure/full L2 clauses, stale distinction and reader restrictions.
+- Review media under .amp/in/artifacts: asvs-white-matrix.png,
+  asvs-pass-excluded.png, asvs-evidence-inspection.png, asvs-conflict.png,
+  asvs-owner-review.png, asvs-manual-attestation.png, asvs-stale-pass.png,
+  asvs-greybox-inspection.png, asvs-greybox-report.png, asvs-legacy-empty.png,
+  asvs-reader-denied.png, asvs-failure-reader.png, asvs-filter-empty.png and
+  asvs-interaction.mp4 (4.9s real-pointer filter/inspect/attach clip). Inspected all
+  screenshots directly or in contact sheet and sampled clip at 5fps. Raw clip and
+  review/contact sheets retained in .amp/in/orb-backup. Browser session closed.
+- Limits: synthetic human review is the semantic trust boundary, not proof source
+  prose implements controls; redaction can miss unlabeled secrets. No live Postgres,
+  real scanner/model, mobile/Safari, production migration, push or deploy. Parent
+  owns combined backend/benchmark verification and operator/benchmark docs; these
+  concurrent files were left untouched and unstaged. Task-007/008 remain parent-owned.
+
+## task-007 — ASVS-05: fixture-linked benchmark (2026-12-02)
+- Fresh bounded subagent implemented scripts/asvs_benchmark.py,
+  tests/test_asvs_benchmark.py and docs/asvs-benchmark.md. Parent read the complete
+  changes and independently executed the benchmark and combined targeted tests.
+  Existing greybox_eval harness and its legacy behavior are unchanged.
+- Eight independent vulnerable/secure/indicator-only fixture subcases link to
+  V3.4.4, V8.2.2, V1.2.1 and V1.2.4. Real loopback fixture servers and guarded
+  tools verify bounded header, object authorization and input observations.
+  Unsupported catalogue links remain unsupported; secure fixture subcases never
+  produce whole-requirement passes. The oracle is evaluator-only, never agent input.
+- Reports separate deterministic correctness from opt-in repeated autonomous
+  quality, with misses/false violations, missed indicators, exploitation overclaims,
+  unjustified structured whole passes, blocked/skipped work, scope, catalogue
+  provenance, model/backend/config/repeat IDs and evaluator/oracle checksums.
+  Missing credentials and absence of findings never earn secure credit.
+- Parent: .venv/bin/python scripts/asvs_benchmark.py --out
+  .amp/in/orb-backup/asvs-benchmark-parent => 8/8 scoped tool expectations; zero
+  misses, false violations, missed indicators, overclaims or blocked/skipped cases.
+  Autonomous explicitly skipped, not requested; no model calls or platform writes.
+- Parent: .venv/bin/python -m pytest tests/test_asvs_benchmark.py
+  tests/test_asvs_catalogue.py tests/greybox_web/test_evaluation_metrics.py
+  tests/greybox_web/test_tools_pentest.py -q --tb=short => 66 passed, 1 warning in
+  2.44s. Subagent targeted selection: 64 passed. Legacy --list and py_compile passed.
+  git diff --check clean. uv's generated lock revision/package-version normalization
+  was restored; final checks use provisioned .venv directly, no dependency edits.
+- Real autonomous model runs, costs and credentials were not exercised. Repetition,
+  missing-credential and oracle-isolation paths use mocks only. Initial autonomous
+  scoring matches built-in check IDs/paths/header titles, not arbitrary generated
+  checks or prose claims; no matching finding remains not_tested. Snapshot audit
+  explicitly reports not assessed when no snapshots exist. This is partial fixture
+  correctness, not measured model reliability or Level 2 compliance.
+- Parent owns the local implementation commit and helper completion/progress;
+  no push, deployment, production migration or subsequent backlog package.
+
+## task-008 — Combined milestone acceptance (2026-12-02)
+- Parent inspected the combined backend, UI and benchmark decisions, integrated
+  independently owned iterations and added the operator workflow and benchmark
+  entry in docs/assessment-options.md. No product regressions were found or guards
+  weakened. All eight Ralph tasks for ASVS-01–05 satisfy their bounded acceptance.
+- .venv/bin/python -m pytest tests -m 'not slow' -q --tb=short => 2083 passed,
+  3 skipped, 296 deselected, 9 warnings in 477.50s. This suite started before the
+  new benchmark test file was collected; the additional combined benchmark suite
+  separately passed 66 tests (task-007). No claim that the slow/model suite ran.
+  An initial unscoped pytest collected samples/mock_repo/tests/test_app.py and
+  failed its standalone api import; reran the repository's actual CI tests/ scope
+  rather than modifying the intentionally separate sample application.
+- Parent npm run build && npm test in web => tsc/Vite success, 29 files/316 tests
+  passed in 3.73s. Existing large bundle and SSR-router warnings retained.
+  Subagent independently ran the same frontend checks before local commit.
+- uv build --wheel --out-dir .amp/in/orb-backup/asvs-final-dist succeeded.
+  python3 -S wheel-only smoke verified 345 requirements, 253 L2, bundled licence
+  and API/owner/reporting modules without optional framework/database imports.
+  Official verified CSV cmp identical; SHA256
+  98c8fe911b9edb403af8ee05d3ce8201ecac2659e313b053890a62847cdcf680.
+  compileall and working-tree git diff --check passed. Restored only generated
+  uv build lock drift, preserving the existing lock/package version mismatch.
+- Parent live browser checks used ordinary owner and reader sign-in with actual
+  authenticated API/SQLite fixture. Confirmed 253 actual table rows, full L2 HSTS
+  clauses in the single fail-filtered row, no horizontal page overflow at1280,
+  stale current inconclusive versus historical pass, and reader determination and
+  creation disabled while proposal remains enabled. No production writes.
+- Inspected default matrix, pass/exclusion, failure filter, escaped evidence,
+  stale historical pass, grey exchange and reader-proposal captures. Parent video
+  provider cannot accept MP4 directly; decoded the real-pointer clip at5fps and
+  inspected its contact sheet: filter narrows V1.2 rows and review drawer opens.
+  The clip does not independently prove evidence admission; live API/UI interactions
+  and public tests do. Review images/clip are synthetic fixtures, not real controls.
+- Complete public regression coverage includes migration upgrade/downgrade/re-upgrade,
+  parent cleanup, both-mode ACL, concurrency/idempotency, missing/hostile/cross-run
+  evidence, review history, six-state totals, stale support and authenticated exports.
+  Live PostgreSQL, real target/model quality, mobile/Safari and production migration
+  remain unverified. Grey-box whole pass stays unavailable without captured build;
+  trusted human attestation remains a declared semantic boundary, not automated proof.
+- Delivery: local verified implementation commits only. No push, merge, deployment,
+  GitHub issue creation or external project changes. Preserve a dated progress archive
+  and clear active Ralph files after recording helper completion; leave ASVS-06–22
+  unstarted. The thread artifact records the implementation state and review evidence.

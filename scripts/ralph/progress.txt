@@ -1,0 +1,55 @@
+# Ralph Progress Log
+Started: 2026-12-02
+Feature: ASVS P2 — Deeper technical assurance (13–21)
+Parent Task: 20261202-074614-asvs-p2-deeper-technical-assurance-13-21-ea1168
+Status: Implementation loop started; task-001, task-002 and task-008 verified, remaining P2 work open.
+
+## Codebase Patterns
+- Use the provisioned .venv/bin/python for backend verification; web npm run build includes TypeScript checking.
+- Run native browser tests explicitly with -o addopts='' to include slow Chromium controls.
+- A CDP-fulfilled response does not prove native CORS/preflight behavior.
+- Policy observations remain partial evidence; accepted owner policy cannot grant permissions or establish compliance.
+- Independently verify disposable cleanup and stop further mutations when isolation is uncertain.
+- Thaw immutable ASVS snapshot collections before comparing them with run_context; frozen lists and ordinary lists are not equal.
+
+---
+
+## 2026-12-02 — P2 task setup
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+- Created 36 tasks covering ASVS-13–21: 34 implementation tasks, evidence/benchmark integration, and a combined release gate.
+- Seven roots can start independently: task-001, task-009, task-017, task-020, task-023, task-026 and task-029. Prefer task-001 first.
+- Read the feature description for evidence/permission boundaries. Keep ASVS-07/10/12 residual work and ASVS-22/P3 out of this feature.
+- The previous bounded P1 cycle is archived in scripts/ralph/archive/2026-12-02-asvs-p1-web-and-identity-verification/.
+- Task helper: bash .amp/in/orb-backup/ralph/scripts/ralph-tasks; set TMPDIR="$PWD/.amp/in/orb-backup/ralph/tmp".
+- Recovery manifest: .amp/in/orb-backup/asvs-p2-plan.json. Full exported task store: .amp/in/orb-backup/asvs-p2-task-graph.json.
+- No implementation, feature tests, model evaluations, push or deployment was started during setup.
+
+## 2026-12-02 — task-001: inventory input contexts and source/runtime sinks
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+- Added the authenticated read-only input-boundaries API in both modes. It reuses accepted owner evidence and grey-box persisted parameter/API-operation discovery; no new evidence store or target traffic.
+- Reviewed JSON inventories keep input location/context, identity, source file/line/sink and reachability. Correspondence requires the same known snapshot build, declared scope and boundary; unknown builds, unmatched/unreachable source and runtime-only inputs remain gaps.
+- Every row remains partial/inconclusive with control_verification_missing. Owner source/runtime declarations and documented API operations are explicitly distinguished from executed verification. No requirement result is written.
+- Verification before implementation: new public API tests failed on the absent route. After implementation: ASVS API/admission/catalogue/persistence/benchmark selection 273 passed; updated inventory/paging selection 6 passed. Web build including TypeScript passed; web tests 316 passed. No visual/UI changes.
+- Tests cover current acceptance/checksum/snapshot/ACL, cross-build and cross-scope non-merging, source-only/unreachable/runtime-only inputs, discovery without samples, and 100/101 pagination with documented-but-uninvoked API operations.
+- Files: src/asvs/inputs.py, src/asvs/api.py, src/asvs/api.md, tests/greybox_web/test_asvs_api.py.
+- Limit: owner source/runtime correspondence remains reviewed provenance, not automatic source-code or production-runtime verification. Grey-box build identity is still unknown; no false build equivalence is introduced.
+
+## 2026-12-02 — task-008: relevance-gated specialist sink follow-ups
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+- Extended the existing input inventory with an optional closed sink-family vocabulary and eight explicit specialist gaps. Concrete follow-up method labels require known-build, reviewed source location/sink evidence; unresolved technology does not trigger indiscriminate payload families.
+- Distinguishes reviewed source relevance, missing source/build linkage, owner-only assertions, runtime-only signals, inventory-only declarations, unknown relevance and conflicting scoped reachability declarations. Matching inputs in different sink families are not joined.
+- Every method remains not_tested/target_method_not_implemented, with required source/config/runtime evidence, current owner references and automatic_execution=false. No payload, callback, applicability decision or work order is created. General owner assertions are accepted for triage only and cannot substitute for source/runtime correspondence.
+- Verification before implementation: specialist API cases failed on the unsupported schema. After implementation: combined ASVS API/admission/catalogue/persistence/benchmark selection 275 passed; web build including TypeScript and 316 web tests passed. No UI changes.
+- Files: src/asvs/inputs.py, src/asvs/api.md, tests/greybox_web/test_asvs_api.py.
+- Limit: relevance comparisons use reviewed owner declarations, not automatic source tracing or executed sink verification. Missing builds, unreachable source and absent target methods remain visible gaps.
+
+## 2026-12-02 — task-002: contextual encoding and canonicalization observations
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+- Added registered injection.policy discovery instrument, reusing accepted policy resolution, supervisor provenance and ASVS observation inspection/admission. Each of up to eight reviewed cases sends three guarded inert GET inputs: a percent-encoded literal control, a metacharacter canary and its encoded literal equivalent.
+- Distinguishes narrow observed HTML-text/quoted-attribute/URL-component/quoted-JSON-in-script encoding from unencoded reflection, changed input semantics and unresolved contexts. Missing/duplicate slots, unsupported contexts and non-HTML/incomplete responses do not become secure controls. Every case remains partial/inconclusive and execution_proven=false; no vulnerability finding or ASVS pass is manufactured.
+- Removed existing reflection text's unsupported assertion of markup/script control; it now requires context/browser verification. Existing reflection detection and finding identity are preserved.
+- Closed case keys/identities and scope are checked before requests. No script, arbitrary headers, callbacks or POSTs accepted. Request budgets/cancellation stop later work and unattempted cases are counted.
+- Verification before implementation: 15 fixture cases failed on the absent registry entry. After implementation: context/ASVS/admission/catalogue/persistence/benchmark/import-boundary selection 295 passed; existing pentest tools/check availability 23 passed. Web build including TypeScript passed; 316 web tests passed. No visual/UI changes.
+- Real loopback controls cover four output contexts with correct, raw and double-decoding targets, unrelated/duplicate slots, unreviewed/invalid policy, denied scope/identity and real budget exhaustion. Supervisor tests include the new method's acceptance/revocation boundary.
+- Limits: static wire grammar, not a JS interpreter or browser execution oracle. Other valid encoding forms can remain unresolved. DOM/stored execution remains task-003; broad requirement mappings/benchmark expansion remain task-035.
+- Parallel ownership: task-017's TLS capability work is running separately in netcap.py and dedicated TLS tests. It is not complete or committed yet.

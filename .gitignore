@@ -64,6 +64,8 @@ htmlcov/
 data/
 # ...but the grey-box engine's bundled offline tables are source, not runtime data.
 !src/greybox_web/data/
+# The pinned ASVS standard and its licence are also bundled source resources.
+!src/asvs/data/
 uploads/
 pgdata/
 postgres-data/

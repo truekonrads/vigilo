@@ -5,7 +5,7 @@ import asyncio
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.webapi.acl import require_run_access
@@ -37,12 +37,18 @@ async def _run_or_404(run_id: uuid.UUID, session: AsyncSession, user: User) -> R
 @router.get("/runs/{run_id}/report")
 async def get_report(
     run_id: uuid.UUID,
+    assessment_id: uuid.UUID | None = None,
     user: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
 ) -> dict:
     run = await _run_or_404(run_id, session, user)
     markdown = read_report(run.data_dir, run.session_id)
-    return {"exists": markdown is not None, "markdown": markdown or ""}
+    from src.asvs.reporting import report_section, combine_report
+    section, asvs = await report_section(session, user, 'whitebox', run.id, assessment_id)
+    response = {"exists": markdown is not None, "markdown": markdown or ""}
+    if asvs is not None:
+        response.update(asvs=asvs, markdown=combine_report(markdown, section, asvs))
+    return response
 
 
 @router.get("/runs/{run_id}/artifacts")
@@ -59,10 +65,21 @@ async def list_artifacts(
 async def download_artifact(
     run_id: uuid.UUID,
     kind: str,
+    assessment_id: uuid.UUID | None = None,
     user: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
 ) -> FileResponse | StreamingResponse:
     run = await _run_or_404(run_id, session, user)
+    if kind == 'report_md':
+        from src.asvs.reporting import report_section, combine_report
+        section, asvs = await report_section(session, user, 'whitebox', run.id, assessment_id)
+        if asvs is not None:
+            return Response(combine_report(read_report(run.data_dir, run.session_id), section, asvs),
+                            media_type='text/markdown', headers={
+                                'Content-Disposition': f'attachment; filename="report-{run.id}.md"',
+                                'Cache-Control': 'no-store'})
+    elif assessment_id is not None:
+        raise HTTPException(status_code=422, detail='assessment_id is only supported for report_md')
     if kind in (PATCHES_KIND, BUNDLE_KIND):
         if kind == PATCHES_KIND:
             buf = await asyncio.to_thread(build_patches_zip, run.data_dir, run.session_id)

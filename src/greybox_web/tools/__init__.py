@@ -212,6 +212,11 @@ class ToolContext:
     run_id: Any = None
     # Operator-supplied inventory reader (artifact capability), or None.
     inventory: Any = None
+    # Declarative verification policy resolved by the supervisor from currently
+    # accepted, run/snapshot-bound owner evidence. Never populated from tool
+    # parameters or fed into agent prompts; it cannot grant scope or activity.
+    owner_policy: dict[str, Any] | None = None
+    owner_policy_error: str | None = None
 
     @staticmethod
     def token() -> str:
@@ -261,19 +266,26 @@ def _registry() -> dict[str, ToolSpec]:
     any work order that still names it is skipped with reason ``disabled``."""
     from src.greybox_web import verify
     from src.greybox_web.tools import (
+        accesspolicy,
         apiops,
         auth,
+        authpolicy,
         authz,
+        browserinjection,
+        browserpolicy,
         cookies,
         cors,
         discovery,
         dynspec,
         exposure,
+        federationpolicy,
         headers,
         info,
         injection,
         netpassive,
         scripts,
+        sessionpolicy,
+        tokenpolicy,
         toolsmith,
         xref,
     )
@@ -335,6 +347,36 @@ def _registry() -> dict[str, ToolSpec]:
         # and described by a related one (tools/xref.py), verified step by step.
         ToolSpec("authz.exposure", "check", xref.exposure,
                  param_keys=("url", "viewer", "marker", "control_url", "owner")),
+        # Bounded policy experiments are evidence instruments, not selectable
+        # vulnerability scans or whole-requirement verifiers. Only inspected
+        # owner-evidence references may enter a work order; the supervisor resolves
+        # current acceptance and snapshot binding before passing any policy data.
+        ToolSpec("injection.policy", "discovery", injection.contextual_encoding,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed contextual encoding and canonicalization observations"),
+        ToolSpec("browser.injection_policy", "discovery", browserinjection.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed inert DOM and stored execution observations",
+                 capability=modes.BROWSER),
+        ToolSpec("browser.policy", "discovery", browserpolicy.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed browser cross-origin and data-lifecycle experiments",
+                 capability=modes.BROWSER),
+        ToolSpec("authz.policy", "discovery", accesspolicy.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed role, field and tenant authorization experiments"),
+        ToolSpec("session.policy", "discovery", sessionpolicy.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed session lifecycle and old-credential replay experiments"),
+        ToolSpec("auth.policy", "discovery", authpolicy.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed disposable authentication and factor experiments"),
+        ToolSpec("token.policy", "discovery", tokenpolicy.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed synthetic token validation experiments"),
+        ToolSpec("federation.policy", "discovery", federationpolicy.run,
+                 param_keys=("assessment_id", "policy_id", "policy_sha256"),
+                 title="Reviewed local federation transactions by component role"),
         # Passive follow-up: re-examines recorded exchanges, no request.
         ToolSpec("netview.reexamine", "discovery", netpassive.reexamine,
                  param_keys=("kind", "needle"),

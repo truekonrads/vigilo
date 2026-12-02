@@ -475,6 +475,7 @@ class ReportRead(BaseModel):
     markdown: str | None
     generated_at: datetime | None
     error: str | None
+    asvs: dict | list[dict] | None = None
 
 
 class PreflightResult(BaseModel):

@@ -1,0 +1,16 @@
+# Ralph Progress Log
+Started: 2026-12-02
+Feature: none active
+
+## Codebase Patterns
+- Backend checks use the provisioned .venv/bin/python; uv may normalize the pre-existing lock/package version mismatch.
+- Web npm run build includes TypeScript checking; npm test uses Vitest.
+- Scan completion and scoped tool correctness never establish ASVS requirement compliance.
+- ASVS admission follows existing run ACLs, explicit snapshot selection, inspected checksummed evidence and separate attributable review.
+- Ralph's reviewed helper is in .amp/in/orb-backup/ralph/scripts/ralph-tasks; use TMPDIR under .amp/in/orb-backup/ralph/tmp.
+
+## Previous feature
+ASVS-01–05 completed locally. Full iteration history, commands, browser evidence
+and limitations are archived in
+archive/2026-12-02-asvs-level-2-evidence-foundation/progress.txt.
+No push, merge, deployment or production migration was performed.

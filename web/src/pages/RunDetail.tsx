@@ -7,6 +7,7 @@ import { TraceRail, type RailPhase } from "../components/TraceRail";
 import { StatusDot } from "../components/StatusDot";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { statusLabel } from "../lib/status";
+import { AssessmentPanel } from "../features/asvs/AssessmentPanel";
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 
@@ -361,6 +362,8 @@ export function RunDetail() {
           </div>
         </section>
       </div>
+
+      {id && <AssessmentPanel key={id} mode="whitebox" runId={id} />}
 
       {report !== null && (
         <section className="card mt-8 overflow-hidden">

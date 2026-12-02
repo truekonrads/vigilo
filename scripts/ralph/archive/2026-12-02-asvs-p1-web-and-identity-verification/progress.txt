@@ -1,0 +1,75 @@
+# Ralph Progress Log
+Started: 2026-12-02
+Feature: ASVS P1 web and identity verification 06-12
+Parent Task: 20261202-051422-asvs-p1-web-and-identity-verification-06-12-fdad22
+
+## Codebase Patterns
+- Backend checks use the provisioned .venv/bin/python; uv may normalize the pre-existing lock/package version mismatch.
+- Web npm run build includes TypeScript checking; npm test uses Vitest.
+- Scan completion and scoped tool correctness never establish ASVS requirement compliance.
+- ASVS admission follows existing run ACLs, explicit snapshot selection, inspected checksummed evidence and separate attributable review.
+- Ralph's reviewed helper is in .amp/in/orb-backup/ralph/scripts/ralph-tasks; use TMPDIR under .amp/in/orb-backup/ralph/tmp.
+
+## Scope
+Continue the existing ASVS backlog with ASVS-06–12. The reviewed Ralph helper
+stores 17 dependency-ordered leaf tasks in the active local Git feature ref.
+The first bounded iteration implements ASVS-06; later packages remain open.
+Use the current checkout for implementation and verification. No push, merge,
+deployment, production mutation or real-model evaluation is authorized.
+
+## Execution adaptation
+The Ralph handoff tool is unavailable. Bounded subagents may implement independent
+files in this checkout; the parent owns combined checks, progress, commits and
+task completion. Do not launch a recursive CLI agent or another checkout.
+
+## 2026-12-02 - ASVS-06 response policy iteration
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+Task IDs: task-001, task-002, task-003
+- Added response-local HSTS, enforcing CSP, nosniff and framing semantics to the existing header tool, retaining legacy missing-header reports and independent semantic refetch verification.
+- Added case-sensitive cookie prefix/attribute/size observations, duplicate ambiguity, value-free evidence and all-header refetch checks. Unknown cookie purpose/sharing stays inconclusive; reviewed owner policy and manual determinations use the existing P0 workflow.
+- Updated ten partial method associations across the full catalogue; no whole-requirement pass or automatic determination is emitted. V3.3.5 is L3, not part of the 253 cumulative L2 rows.
+- Extended the existing live guarded-loopback benchmark to 19 subcases across seven L2 requirements plus one L3 requirement. Result: 19/19, zero missed/false violations, blocked cases, missed indicators or whole passes; no model called.
+- Targeted final catalogue/header/cookie/benchmark selection: 134 passed. Earlier broader ASVS admission/import selection: 290 passed. These overlap; do not sum them.
+- Baseline replay of a response containing short HSTS, wildcard CSP, wrong nosniff and XFO-only framing produced zero findings on P0 and four precise policy findings now.
+- Full backend run: 2180 passed, 3 skipped, 296 slow deselected, one failure in test_runs_all_created_and_listable at session.refresh(run). The run-creation code is unchanged. Two isolated current-tree reruns passed; 20 baseline file repetitions (60 executions) also passed. Cause remains unverified; do not describe the full suite as passing or fix this unrelated path without scope approval.
+- The remaining ASVS-07–12 work and combined P1 release gate remain open. No browser effects, real model quality, PostgreSQL, production changes, push or deployment were verified/performed in this iteration.
+- Files: tools/headers.py, tools/cookies.py, greybox_web/verify.py, shared catalogue metadata, live target fixture, benchmark, public-result regression tests and operator docs.
+
+### Patterns for the next iteration
+- Multiple enforcing CSPs intersect; later broad fields cannot relax earlier restrictions. Complex source-list intersections stay unresolved rather than producing false failures.
+- Fetch uses the first split X-Content-Type-Options value, so duplicate fields are not automatically ineffective.
+- A purpose-dependent cookie hardening warning is not a requirement-level failure. Caller-provided policy assertions are not accepted as tool configuration.
+- The live HTTP benchmark cannot establish HTTPS HSTS/browser cookie enforcement. Its response-object boundary tests are recorded separately.
+- Structured policy observations are not inferred from unrelated autonomous API finding titles; added policy-row subcases remain unscored in that mode.
+
+## 2026-12-02 - ASVS-07–12 bounded policy instruments
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+Task IDs: task-004 through task-016
+- Implemented browser.policy, authz.policy, session.policy, auth.policy, token.policy and federation.policy. Their integration is one atomic local change because the registry and evidence contract import all six handlers; bounded packages were developed independently in this checkout.
+- Supervisor resolves accepted owner JSON policy by explicit assessment/document/inspected checksum, checking current review, snapshot, context and supersession. Policy grants no permissions. Observation admission verifies completed work, checksum and server-owned provenance; revocation makes supporting evidence stale. Shared-version graph batches paginate without losing observations.
+- Native Chromium regression reproduced route.fulfill bypassing CORS and suppressing OPTIONS. A bounded HTTP-only loopback proxy preserves native enforcement while every upstream request remains guarded. Real form/preflight/message effects use independent readback/reset. Logout client retention is distinct from backend invalidation.
+- Authorization covers declared role-operation-resource/tenant cells, top-level field reads, bounded hidden-field/cross-tenant PATCH and verified restoration. Missing/unlisted/nested/GraphQL/create-delete surfaces remain gaps.
+- Sessions cover actual issuance and old-session replay, logout/disable/password-factor change, inventory/termination/concurrency, reauthentication binding/freshness and local-clock boundaries in stateful and signed-token fixtures. Every case requires explicit local reset plus independent baseline readback; temporary identities are removed and failed cleanup/cancellation stops later activity.
+- Authentication covers nine bounded pathways with named encrypted factors, controlled delivery sink, independent principal/state readbacks and reset. Factor values are never policy text or API output. Storage/generation/breached-password/anti-automation/default inventory remains manual review.
+- Tokens compare valid/anonymous controls against unsigned/bad signatures and pre-issued signed algorithm/key-reference/time/purpose/audience variants. No signing key or issuance/discovery endpoint is accepted by the instrument.
+- Federation covers 40 component-labelled local harness subcases, real signed JWTs, declared ACR/AMR/auth_time/step-up expectations and bounded enveloped SAML XMLDSig with pinned fixture trust. Guarded cleanup runs in finally; uncertainty stops later activity. This is not a generic production protocol client or full metadata/issuer-trust verifier.
+- Catalogue: 35 explicitly partial associations, no automatic determinations/whole passes. Expanded benchmark: 23/23 scoped cases across eight L2 plus one L3 requirement; zero missed/false/blocked/whole-pass claims; no model called.
+- Executed overlapping checks: native browser/transport/capability/import 45 passed; access/auth/token/federation 270 passed before the final federation cleanup addition; stable session/federation/catalogue/benchmark/admission 294 passed; focused cancellation/paging 4 passed. Web build/typecheck and all 316 web tests passed; no UI appearance changed.
+- An intermediate concurrent full run collected the older session-test schema during edits and failed 100 session tests (2473 passed, 3 skipped, 331 deselected). The stable package selection passes; a fresh full non-slow backend gate is running. Task-017 remains open pending that gate and final evidence/commit.
+- Residual boundaries: browser HTTPS, cross-site SameSite, HTTP cache/BFCache/history and general redirects; omitted authorization cells; production lifecycle adapters; source/configuration assurance; production federation interoperability and upstream authentication. None are compliance claims.
+
+### Patterns for follow-up work
+- A CDP-fulfilled response cannot establish native CORS/preflight. Demonstrate actual OPTIONS and backend effects with a rejecting control.
+- Mark mutation attempts before awaiting HTTP: lost responses can hide applied operations. Verify reset independently and stop when isolation is uncertain.
+- Graph observations share transaction versions; version-only pagination can silently drop batch members.
+- Finish schema-owning edits before full-suite collection; a running pytest process retains its earlier in-memory contract.
+
+## 2026-12-02 - P1 combined acceptance and cycle closure
+Thread: https://ampcode.com/threads/T-f341a0cd-f186-4764-a365-df622d76d1f6
+Task ID: task-017
+- Final stable backend command: .venv/bin/python -m pytest tests -m 'not slow' -q --tb=short. Result: 2608 passed, 3 skipped, 331 deselected, 10 warnings in 661.49 seconds. No tests suppressed; no unrelated concurrency fix.
+- Separately ran slow native Chromium/browser transport/capability/import selection: 45 passed. Web build/typecheck passed; npm test: 316 passed in 29 files. No product UI appearance changed.
+- Committed-tree benchmark at .amp/in/orb-backup/asvs-p1-committed-benchmark/benchmark.json: 23/23, zero missed/false violations, missed indicators, blocked/skipped or whole-requirement passes. No model called.
+- Implementation commit: d398a3e, following ASVS-06 commit 867c22b. Operator/API/catalogue/benchmark docs and existing artifact 025b8694-5a0f-4dd5-b401-d5b331cfbfae revision 14 record implemented controls and remaining boundaries.
+- All 17 bounded Ralph tasks passed acceptance. Broader ASVS-07, ASVS-10 and ASVS-12 remain partial in the backlog: HTTPS/cache/history/redirects; specialized source/configuration assurance; production federation adapters/general XMLDSig and metadata trust are not implemented. Completing this cycle is not closing every P1 gap or establishing ASVS L2 compliance.
+- Archived this journal and cleared the active parent pointer. Nothing pushed, deployed, published as issues or executed against production. PostgreSQL and autonomous model quality were not verified.

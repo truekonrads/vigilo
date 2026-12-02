@@ -417,6 +417,50 @@ async def net_other(request: Request) -> HTMLResponse:
                  "<h1>Other</h1></body></html>")
 
 
+async def response_policy(request: Request) -> Response:
+    """Fixed response-policy controls; no caller-controlled headers or cookies."""
+    _hit(request.url.path)
+    cases = {
+        "nosniff-wrong": [("X-Content-Type-Options", "sniff")],
+        "nosniff-combined": [("X-Content-Type-Options", "nosniff"),
+                             ("X-Content-Type-Options", "bad")],
+        "csp-report-only": [("Content-Security-Policy-Report-Only", "default-src 'none'; base-uri 'none'")],
+        "csp-permissive": [("Content-Security-Policy", "default-src *; object-src 'none'; base-uri 'none'")],
+        "csp-split": [("Content-Security-Policy", "object-src 'none'; base-uri 'none'"),
+                      ("Content-Security-Policy", "script-src 'self'")],
+        "frame-xfo": [("X-Frame-Options", "DENY")],
+        "frame-csp": [("Content-Security-Policy", "frame-ancestors 'none'")],
+        "cookie-samesite-bad": [("Set-Cookie", "id=fixture; Secure; HttpOnly; SameSite=bad")],
+        "cookie-samesite-good": [("Set-Cookie", "id=fixture; Secure; HttpOnly; SameSite=None")],
+        "cookie-oversize": [("Set-Cookie", "id=" + "x" * 4095)],
+        "cookie-size-limit": [("Set-Cookie", "id=" + "x" * 4094)],
+    }
+    fields = cases.get(request.path_params["case"])
+    if fields is None:
+        return Response(status_code=404)
+    resp = HTMLResponse("<h1>Response policy fixture</h1>")
+    for name, value in fields:
+        resp.headers.append(name, value)
+    return resp
+
+
+async def authorization_policy(request: Request) -> JSONResponse:
+    """Read-only JSON controls: record owner is alice; bob may read public fields
+    only on the field variants. Fixture truth is independent of the instrument.
+    """
+    variant = request.path_params['variant']
+    _hit(request.url.path)
+    if variant not in {'open', 'private', 'field-open', 'field-private'}:
+        return JSONResponse({}, status_code=404)
+    owner = _session_user(request) == 'alice'
+    if variant == 'private' and not owner:
+        return JSONResponse({}, status_code=403)
+    record = {'id': 'record-1', 'tenant_id': 'alpha'}
+    if variant != 'field-private' or owner:
+        record['protected'] = 'synthetic-private-field'
+    return JSONResponse(record)
+
+
 async def not_found(request: Request, exc: Exception) -> HTMLResponse:
     _hit(request.url.path)
     return _html(SOFT_404, status=404)
@@ -434,6 +478,7 @@ def build_app() -> Starlette:
         Route("/api/data", api_data),
         Route("/api/notes", notes_index),
         Route("/api/notes/{id}", note),
+        Route("/policy/authorization/{variant}", authorization_policy),
         Route("/.git/HEAD", git_head),
         Route("/.env", soft_404_env),
         Route("/static/", static_index),
@@ -454,6 +499,7 @@ def build_app() -> Starlette:
         Route("/net/edge", net_edge),
         Route("/net/cross", net_cross),
         Route("/net/other", net_other),
+        Route("/policy/{case}", response_policy),
     ], exception_handlers={404: not_found})
 
 

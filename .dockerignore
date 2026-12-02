@@ -8,3 +8,5 @@ docs/
 *.md
 !CLAUDE.md
 !custom-instructions.example.md
+!src/asvs/data/LICENSE-ASVS.md
+!src/asvs/README.md

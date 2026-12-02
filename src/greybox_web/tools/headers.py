@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from urllib.parse import urlsplit
 
-from src.greybox_web.netguard import ScopeViolation, TransportFailure
+from src.greybox_web.netguard import HttpResponse, ScopeViolation, TransportFailure
 from src.greybox_web.tools import (
     Evidence,
     FindingSpec,
@@ -41,6 +41,116 @@ DISCLOSURE_HEADERS = ("server", "x-powered-by")
 
 def _frame_ancestors(csp: str | None) -> bool:
     return bool(csp) and "frame-ancestors" in csp.lower()
+
+
+def policy_observations(resp: HttpResponse) -> list[dict]:
+    """ASVS L2 minima on ONE response, never an application-wide pass.
+
+    Each enforcing CSP is applied independently; a later policy cannot relax an
+    earlier one. Duplicate directives within a policy use the first occurrence.
+    Source allowlist trust and necessary embedding still require owner review.
+    """
+    policies = []
+    for value in resp.header_all("content-security-policy"):
+        for value in value.split(","):
+            directives = {}
+            for part in value.split(";"):
+                words = part.split()
+                if words:
+                    directives.setdefault(words[0].lower(), words[1:])
+            policies.append(directives)
+
+    def sources(policy, name, *fallbacks):
+        for directive in (name, *fallbacks):
+            if directive in policy:
+                return policy[directive]
+        return None
+
+    def denies(values):
+        return values is not None and (not values or values == ["'none'"])
+
+    def script_restricted(values):
+        if values is None:
+            return False
+        if denies(values):
+            return True
+        # Nonces/hashes disable unsafe-inline; strict-dynamic only does so when
+        # accompanied by a nonce/hash. This is syntax, not entropy/trust proof.
+        keyed = any(re.fullmatch(r"'(?:nonce-|sha(?:256|384|512)-)[A-Za-z0-9+/_=-]+'", v)
+                    for v in values)
+        if keyed and "'strict-dynamic'" in values:
+            return True
+        if "'unsafe-inline'" in values and not keyed:
+            return False
+        return not any(v == "*" or re.fullmatch(r"[A-Za-z][\w+.-]*:", v)
+                       for v in values)
+
+    rows = []
+
+    def row(requirement, failed, reason, **checks):
+        rows.append(dict(requirement_id=requirement, state="fail" if failed else "inconclusive",
+                         reason=reason, checks=checks, url=resp.url,
+                         scope="Observed response only; other paths, identities and responses untested."))
+
+    # RFC 6797: only the first STS field is processed; duplicate directives make
+    # that field invalid, rather than allowing a later safe value to repair it.
+    hsts = resp.header("strict-transport-security")
+    attrs = {}
+    duplicate = False
+    for part in (hsts or "").split(";"):
+        name, sep, value = part.strip().partition("=")
+        name = name.lower()
+        duplicate |= bool(name and name in attrs)
+        attrs[name] = value.strip() if sep else None
+    age = attrs.get("max-age")
+    if age and re.fullmatch(r'"[0-9]+"', age):
+        age = age[1:-1]
+    valid_age = bool(age and re.fullmatch(r"[0-9]+", age))
+    # Bound conversion independently of an attacker-controlled integer length.
+    long_enough = valid_age and (len(age.lstrip("0")) > 8 or int(age[-8:]) >= 31536000)
+    hsts_ok = bool(hsts is not None and not duplicate and long_enough
+                   and "includesubdomains" in attrs and attrs["includesubdomains"] is None)
+    https = urlsplit(resp.url).scheme == "https"
+    row("V3.4.1", https and not hsts_ok,
+        "HTTPS requires valid max-age >=31536000 and includeSubDomains; first HSTS field only."
+        if https else "HSTS received over HTTP cannot establish an HTTPS transport policy.",
+        https=https, l2_minimum_observed=hsts_ok if https else False)
+
+    object_denied = any(denies(sources(p, "object-src", "default-src")) for p in policies)
+    base_denied = any(denies(sources(p, "base-uri")) for p in policies)
+    script_elements = any(script_restricted(sources(p, "script-src-elem", "script-src", "default-src"))
+                          for p in policies)
+    script_attributes = any(script_restricted(sources(p, "script-src-attr", "script-src", "default-src"))
+                            for p in policies)
+    csp_ok = bool(policies and object_denied and base_denied and script_elements and script_attributes)
+    # Different host/scheme/path lists may intersect to an empty set without any
+    # individual 'none'. Do not reject that policy as if headers were alternatives.
+    # This bounded parser leaves those intersections for browser/manual evidence.
+    compound_unknown = len(policies) > 1 and all(
+        any(sources(p, *chain) is not None for p in policies)
+        for chain in (("object-src", "default-src"), ("base-uri",),
+                      ("script-src-elem", "script-src", "default-src"),
+                      ("script-src-attr", "script-src", "default-src")))
+    row("V3.4.3", not csp_ok and not compound_unknown,
+        "Enforcing policies must jointly deny objects/base changes and constrain scripts. "
+        "Source trust, nonce generation and policy on other responses require review; report-only is not enforcement. "
+        "Unresolved compound source-list intersections require browser/manual evidence.",
+        enforcing_policies=len(policies), objects_blocked=object_denied, base_blocked=base_denied,
+        script_elements_restricted=script_elements, script_attributes_restricted=script_attributes)
+
+    nosniff = resp.header_all("x-content-type-options")
+    # Fetch's determine-nosniff algorithm uses the FIRST comma-separated value,
+    # including when repeated field lines have been combined by the transport.
+    row("V3.4.4", not nosniff or nosniff[0].split(",", 1)[0].strip().lower() != "nosniff",
+        "The first X-Content-Type-Options value must be nosniff; all-response coverage remains untested.")
+
+    frames = [p["frame-ancestors"] for p in policies if "frame-ancestors" in p]
+    restricted = any(denies(v) or v and "*" not in v for v in frames)
+    row("V3.4.6", not restricted,
+        "An enforcing frame-ancestors restriction is required; X-Frame-Options is not an ASVS substitute. "
+        "Allowed embedders and necessary exceptions require owner review.",
+        enforcing_frame_restriction=bool(restricted))
+    return rows
 
 
 async def security(ctx: ToolContext) -> ToolResult:
@@ -97,23 +207,46 @@ async def security(ctx: ToolContext) -> ToolResult:
 
     if url.startswith("https://"):
         hsts = resp.header("strict-transport-security")
-        if hsts is None or "max-age=0" in hsts.lower():
+        if hsts is None:
             miss("strict-transport-security", "Strict-Transport-Security", "medium",
                  "CWE-319", HSTS_REF,
                  "Clients may downgrade the connection to plain http.")
+
+    policy = policy_observations(resp)
+    for item in policy:
+        if item["state"] != "fail":
+            continue
+        requirement = item["requirement_id"]
+        name = {"V3.4.1": "strict-transport-security", "V3.4.3": "content-security-policy",
+                "V3.4.4": "x-content-type-options", "V3.4.6": "content-security-policy"}[requirement]
+        # Preserve legacy missing-header findings; add precise candidates for
+        # present-but-inadequate policies and the stricter CSP framing clause.
+        if name in missing or requirement == "V3.4.6" and "x-frame-options" in missing:
+            continue
+        findings.append(FindingSpec(
+            check_id="headers.security", detail=f"policy:{requirement}",
+            title=f"Response policy does not meet ASVS {requirement} minima",
+            severity="medium" if requirement in ("V3.4.1", "V3.4.3") else "low",
+            confidence="high", description=item["reason"], url=resp.url,
+            evidence=[Evidence("proof", resp.exchange_id, excerpt(headers_line),
+                               "Observed response headers; not application-wide coverage")],
+            verify={"url": resp.url, "header": name, "expect": requirement},
+            observation_key=f"headers.security|{url}"))
 
     obs = Observation(
         key=f"headers.security|{url}",
         label=f"{len(missing)} security headers missing on {url}"
         if missing else f"security headers present on {url}",
         url=url, exchange_ids=resp.exchange_ids,
-        facts={"status": resp.status, "missing": missing,
+        facts={"status": resp.status, "missing": missing, "asvs": policy,
                "present": [h for h, _, _, _, _ in HEADER_CHECKS
                            if resp.header(h) is not None]})
     summary = (f"{len(missing)} missing security headers on {url}"
                if missing else f"security headers present on {url}")
+    failures = sum(item["state"] == "fail" for item in policy)
+    summary += f"; {failures} response-level ASVS policy gap(s), no whole-requirement pass"
     return ToolResult(summary=summary, counts={"status": resp.status,
-                                               "missing": len(missing)},
+                                               "missing": len(missing), "policy_failures": failures},
                       observations=[obs], findings=findings)
 
 

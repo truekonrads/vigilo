@@ -351,6 +351,26 @@ Credentials always come from the server environment, never from the UI.
 
 ---
 
+## ASVS assessments
+
+Vigilo includes the pinned OWASP ASVS 5.0.0 catalogue and a separately reviewed,
+requirement-level evidence matrix. Level 2 selects 253 cumulative requirements;
+scan completion and no findings never establish compliance. Owner evidence,
+applicability decisions, scoped observations and accepted determinations remain
+distinct and auditable.
+
+Bounded policy instruments cover declared browser, authorization, session,
+authentication, token and local federation experiments. They require accepted
+snapshot-bound owner policy, existing scope permissions and disposable resettable
+resources for mutations. Unsupported paths remain visible as gaps. Browser
+cross-origin experiments are HTTP-only; federation uses a local harness adapter,
+not a generic production OAuth/OIDC/SAML client.
+
+See [assessment settings and policy workflow](docs/assessment-options.md#reviewed-active-verification-policies),
+[ASVS API](src/asvs/api.md) and [benchmark scope](docs/asvs-benchmark.md).
+
+---
+
 ## Development
 
 ```bash

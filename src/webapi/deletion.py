@@ -14,6 +14,7 @@ import shutil
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.asvs.models import delete_run_assessments
 from src.webapi.engine.base import ExecutionEngine
 from src.webapi.models import (
     RUN_TERMINAL,
@@ -58,6 +59,7 @@ async def delete_run(session: AsyncSession, engine: ExecutionEngine, run: Run) -
             await engine.cancel(run)
         except Exception as exc:  # pragma: no cover - best-effort
             logger.warning("cancel during delete failed for run %s: %s", run.id, exc)
+    await delete_run_assessments(session, mode="whitebox", run_ids=[run.id])
     await session.execute(delete(RunMetrics).where(RunMetrics.run_id == run.id))
     await session.execute(delete(RunSecret).where(RunSecret.run_id == run.id))
     # A schedule may point at this run as its last_run_id — null it, don't orphan-block.

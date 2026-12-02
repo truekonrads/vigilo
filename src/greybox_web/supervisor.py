@@ -560,6 +560,8 @@ class RunSupervisor:
                 label = acct["label"]
                 self._account_secrets[label] = acct
                 redaction.register_secret(acct.get("password"))
+                for value in acct.get("verification_secrets", {}).values():
+                    redaction.register_secret(value)
         proxy = await self._load_proxy()
         policy: NetPolicy = self._injected.get("policy") or NetPolicy.from_settings()
         self.client = GuardedHttpClient(
@@ -1355,7 +1357,37 @@ class RunSupervisor:
                                  _s.get(label)), inventory=inventory)
         limit_s = tool_timeout_s(job.tool, self.snap.limits)
         try:
+            policy_reference = None
+            from src.asvs.verification import METHODS, resolve_policy
+            if job.tool in METHODS:
+                from fastapi import HTTPException
+                try:
+                    if not self.snap.scope.allow_auth_testing:
+                        raise HTTPException(422, "Authentication testing is not authorized")
+                    async with self.factory() as session:
+                        run = await session.get(GreyboxRun, self.run_id)
+                        ctx.owner_policy, policy_reference = await resolve_policy(
+                            session, run, job.tool, params)
+                except HTTPException as exc:
+                    return WODone(job, "ok", tools.ToolResult(
+                        summary="Verification blocked: reviewed policy unavailable",
+                        observations=[tools.Observation(
+                            key=f"{job.tool}|policy-blocked",
+                            label="Verification policy gap",
+                            facts={"method": job.tool, "state": "blocked",
+                                   "reason": str(exc.detail), "coverage": "partial"})]),
+                        duration_ms=int((time.monotonic() - started) * 1000))
             result = await asyncio.wait_for(spec.run(ctx), timeout=limit_s)
+            if policy_reference is not None:
+                for observation in result.observations:
+                    observation.facts = {**observation.facts,
+                                         "_policy_reference": policy_reference}
+                result.observations.append(tools.Observation(
+                    key=f"{job.tool}|policy|{policy_reference['id']}",
+                    label="Reviewed verification policy provenance",
+                    facts={"method": job.tool, "policy_reference": policy_reference,
+                           "_policy_reference": policy_reference,
+                           "coverage": "partial", "automatic_determination": False}))
             return WODone(job, "ok", result,
                           duration_ms=int((time.monotonic() - started) * 1000))
         except TimeoutError:

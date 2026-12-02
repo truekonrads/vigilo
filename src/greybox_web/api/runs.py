@@ -392,14 +392,23 @@ async def delete_run(
 # --------------------------------------------------------------------- report
 
 
-@router.get("/runs/{run_id}/report", response_model=ReportRead)
+@router.get("/runs/{run_id}/report", response_model=ReportRead, response_model_exclude_unset=True)
 async def read_report(
     run_id: uuid.UUID,
+    assessment_id: uuid.UUID | None = None,
     user: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
 ) -> ReportRead:
     run = await get_run_or_404(session, user, run_id)
     row = await session.get(GreyboxReport, run.id)
+    from src.asvs.reporting import report_section, combine_report
+    section, asvs = await report_section(session, user, 'greybox', run.id, assessment_id)
+    if asvs is not None:
+        return ReportRead(
+            status=row.status if row else 'pending',
+            markdown=combine_report(row.markdown if row else None, section, asvs),
+            generated_at=as_utc(row.generated_at) if row else None,
+            error=row.error if row else None, asvs=asvs)
     if row is None:
         return ReportRead(status="pending", markdown=None, generated_at=None,
                           error=None)
@@ -410,15 +419,19 @@ async def read_report(
 @router.get("/runs/{run_id}/report/download")
 async def download_report(
     run_id: uuid.UUID,
+    assessment_id: uuid.UUID | None = None,
     user: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
 ) -> Response:
     run = await get_run_or_404(session, user, run_id)
     row = await session.get(GreyboxReport, run.id)
-    if row is None or row.status != "ready" or not row.markdown:
+    from src.asvs.reporting import report_section, combine_report
+    section, asvs = await report_section(session, user, 'greybox', run.id, assessment_id)
+    if (row is None or row.status != "ready" or not row.markdown) and assessment_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail="Report is not ready")
     filename = f"greybox-report-{str(run.id)[:8]}.md"
     return Response(
-        content=row.markdown, media_type="text/markdown; charset=utf-8",
+        content=combine_report(row.markdown if row else None, section, asvs) if section else row.markdown,
+        media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'})

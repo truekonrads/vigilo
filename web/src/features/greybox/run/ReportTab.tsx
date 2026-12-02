@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { ArrowDownTrayIcon, DocumentTextIcon } from "@heroicons/react/24/outline";
 import { ApiError } from "../../../api/client";
 import { EmptyState, ErrorState, humanizeError, Skeleton } from "../../../components/ui";
+import { AssessmentPanel } from "../../asvs/AssessmentPanel";
 import { greyboxApi } from "../api";
 import { formatDate } from "../format";
 import { RUN_TERMINAL, type ReportRead, type ReportStatus, type RunStatus } from "../types";
@@ -28,13 +29,17 @@ const MD_COMPONENTS: Components = {
 
 const REPORT_POLL_MS = 3000;
 
+export function ReportTab(props: { runId: string; runStatus: RunStatus; reportStatus?: ReportStatus }) {
+  return <div className="space-y-4"><AssessmentPanel key={props.runId} mode="greybox" runId={props.runId} /><ScanReport {...props} /></div>;
+}
+
 type State =
   | { kind: "loading" }
   | { kind: "ok"; report: ReportRead }
   | { kind: "unavailable" }
   | { kind: "error"; error: unknown };
 
-export function ReportTab({
+function ScanReport({
   runId,
   runStatus,
   reportStatus,
