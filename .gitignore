@@ -12,6 +12,7 @@ state.json
 repo/
 .DS_Store
 .vigilo/
+.chatgpt-auth/
 .worktrees/
 
 # Personal scan configs. These hold real target hostnames, logins, session

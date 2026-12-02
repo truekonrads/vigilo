@@ -53,6 +53,20 @@ if [ ! -f "$TEMPLATE_FILE" ]; then
 fi
 
 mkdir -p "$OUTPUT_DIR"
+if [ "${VIGILO_CODEX_AUTH:-}" = chatgpt_plan ]; then
+  # The white-box CLI uses its signed-in ChatGPT session. The grey-box worker
+  # uses the separate, scoped OAuth plan token through the internal broker.
+  if [ "$CODEX_WIRE_API" != responses ]; then
+    echo "ERROR: ChatGPT plan requires CODEX_WIRE_API=responses" >&2
+    exit 1
+  fi
+  rm -f "$OUTPUT_FILE"
+  printf 'model = "%s"\nmodel_reasoning_effort = "%s"\n%s\n' \
+    "$CODEX_MEDIUM_MODEL" "$CODEX_REASONING_EFFORT" "$CODEX_DAYBREAK_SETTING" > "$OUTPUT_FILE"
+  chmod 0644 "$OUTPUT_FILE"
+  echo "Codex ChatGPT config generated: $OUTPUT_FILE"
+  exit 0
+fi
 # The container entrypoint renders this file as root before dropping to the scanner
 # user, and the grey-box wrapper renders it again as scanner: remove the old copy
 # first (the directory is world-writable) so the second render can replace it.

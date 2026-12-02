@@ -23,6 +23,7 @@ FAKE = "fake"
 ANTHROPIC = "anthropic"      # wire protocols understood by exploration/client.py
 OPENAI_CHAT = "openai"
 OPENAI_RESPONSES = "openai-responses"
+OPENAI_RESPONSES_PLAN = "openai-responses-plan"
 PARETO_RESPONSES = "pareto-responses"
 PARETO_DEFAULT_BASE = "https://api.paretoinference.com/v1"
 PARETO_DEFAULT_MODEL = "z-ai/glm-5.3-flash"
@@ -123,12 +124,13 @@ def _codex(env: Mapping[str, str]) -> Backend:
     from src.ai.codex_executor import resolve_model
     label = "Codex (OpenAI-compatible)"
     models = _tier_models(resolve_model, env)
+    plan = _g(env, "VIGILO_CODEX_AUTH") == "chatgpt_plan"
     key = _g(env, "CODEX_API_KEY") or _g(env, "OPENAI_API_KEY")
-    if not key:
+    if not key and not plan:
         return Backend("codex", label, False,
                        "set CODEX_API_KEY (and CODEX_BASE_URL for a gateway)", models)
     wire = (_g(env, "CODEX_WIRE_API") or "responses").lower()
-    cyber = _g(env, "CODEX_CYBER_ACCESS_PROGRAM")
+    cyber = _g(env, "VIGILO_GREYBOX_CYBER_ACCESS_PROGRAM") or _g(env, "CODEX_CYBER_ACCESS_PROGRAM")
     if cyber not in ("", "standard", "daybreak_blue", "daybreak_red"):
         return Backend("codex", label, False,
                        "CODEX_CYBER_ACCESS_PROGRAM must be standard, daybreak_blue or daybreak_red",
@@ -136,6 +138,16 @@ def _codex(env: Mapping[str, str]) -> Backend:
     if cyber and wire != "responses":
         return Backend("codex", label, False,
                        "CODEX_CYBER_ACCESS_PROGRAM requires CODEX_WIRE_API=responses", models)
+    if plan:
+        from src.ai.chatgpt_plan import session_connected
+        if not session_connected():
+            return Backend("codex", label, False,
+                           "ChatGPT plan session missing; run Vigilo ChatGPT login", models)
+        if wire != "responses":
+            return Backend("codex", label, False,
+                           "ChatGPT plan requires CODEX_WIRE_API=responses", models)
+        return Backend("codex", "Codex (ChatGPT plan)", True, "", models,
+                       Credentials(OPENAI_RESPONSES_PLAN, OPENAI_DEFAULT_BASE, "", cyber))
     protocol = OPENAI_CHAT if wire == "chat" else OPENAI_RESPONSES
     return Backend("codex", label, True, "", models, Credentials(
         protocol, _g(env, "CODEX_BASE_URL") or OPENAI_DEFAULT_BASE, key, cyber))

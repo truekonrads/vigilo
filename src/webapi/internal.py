@@ -8,6 +8,8 @@ app, so ``/api/internal/...`` does not exist. See ``main.py``.
 from __future__ import annotations
 
 import uuid
+import os
+import secrets
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
@@ -18,6 +20,18 @@ from src.webapi import secret_store
 from src.webapi.db import get_async_session
 
 router = APIRouter(prefix="/internal/v1", tags=["internal"])
+
+
+@router.get("/chatgpt/token")
+async def chatgpt_token(request: Request, response: Response) -> dict[str, str]:
+    response.headers["Cache-Control"] = "no-store"
+    expected = os.environ.get("VIGILO_CHATGPT_BROKER_SECRET", "")
+    supplied = request.headers.get("X-Vigilo-Auth", "")
+    if not expected or not secrets.compare_digest(expected, supplied):
+        raise HTTPException(status_code=403, detail="refused")
+    from src.ai.chatgpt_plan import local_access_token
+    from fastapi.concurrency import run_in_threadpool
+    return {"access_token": await run_in_threadpool(local_access_token)}
 
 
 class RedeemRequest(BaseModel):

@@ -114,13 +114,22 @@ def executor_statuses(env: Mapping[str, str] | None = None) -> list[ExecutorStat
     # codex: an OpenAI-compatible endpoint + key (or OPENAI_API_KEY alone).
     codex_key = _set(env, "CODEX_API_KEY") or _set(env, "OPENAI_API_KEY")
     present = [n for n in ("CODEX_BASE_URL", "CODEX_API_KEY", "OPENAI_API_KEY") if _set(env, n)]
-    codex_ok = codex_key
+    plan_auth = env.get("VIGILO_CODEX_AUTH") == "chatgpt_plan"
+    if plan_auth:
+        from src.ai.chatgpt_plan import session_connected
+        plan_auth = session_connected()
+    codex_ok = codex_key or plan_auth
     out.append(ExecutorStatus(
         executor="codex", configured=codex_ok,
-        mode=("custom endpoint" if _set(env, "CODEX_BASE_URL") else "openai") if codex_ok else None,
+        mode=("ChatGPT plan" if plan_auth else
+              "custom endpoint" if _set(env, "CODEX_BASE_URL") else "openai") if codex_ok else None,
         present=present,
-        missing=[] if codex_ok else ["CODEX_BASE_URL", "CODEX_API_KEY"],
-        detail="Codex needs CODEX_API_KEY (or OPENAI_API_KEY); set CODEX_BASE_URL for a gateway.",
+        missing=[] if codex_ok else (["ChatGPT plan sign-in"] if
+                env.get("VIGILO_CODEX_AUTH") == "chatgpt_plan" else
+                ["CODEX_BASE_URL", "CODEX_API_KEY"]),
+        detail=("Run Vigilo ChatGPT login to enable the personal plan." if
+                env.get("VIGILO_CODEX_AUTH") == "chatgpt_plan" else
+                "Codex needs CODEX_API_KEY (or OPENAI_API_KEY); set CODEX_BASE_URL for a gateway."),
     ))
 
     # opencode: LiteLLM gateway.

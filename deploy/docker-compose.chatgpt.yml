@@ -1,0 +1,6 @@
+# Add to the full stack for a single-user ChatGPT plan install.
+# The Codex CLI uses the host's existing ChatGPT sign-in for white-box scans.
+services:
+  worker:
+    volumes:
+      - ${VIGILO_CODEX_AUTH_FILE:?set VIGILO_CODEX_AUTH_FILE to the signed-in Codex auth.json}:/tmp/.codex/auth.json:ro

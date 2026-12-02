@@ -36,6 +36,8 @@ services:
       VIGILO_API_PORT: ${VIGILO_API_PORT:-8080}
     image: vigilo-api:latest         # shared with greybox-worker (one build)
     ports: ["8080:8080"]
+    volumes:
+      - ../.chatgpt-auth:/app/.chatgpt-auth
     depends_on: ["postgres"]
     profiles: ["api"]
 
@@ -76,6 +78,7 @@ services:
       VIGILO_GREYBOX_HEARTBEAT_S: ${VIGILO_GREYBOX_HEARTBEAT_S:-10}
       VIGILO_API_HOST: ${VIGILO_API_HOST:-0.0.0.0}
       VIGILO_API_PORT: ${VIGILO_API_PORT:-8080}
+      VIGILO_CHATGPT_BROKER_URL: http://vigilo-api:8081
     command: ["python", "-m", "src.greybox_web.worker"]
     # Enable generated-tool namespaces only on this isolated worker. The worker
     # drops every capability except those used to launch bubblewrap as nobody.

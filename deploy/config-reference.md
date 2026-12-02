@@ -82,6 +82,35 @@ white-box scans when using the signed-in Codex CLI.
 
 ### Daybreak (white-box Codex and grey-box Responses)
 
+For a **single-user, self-hosted install** using an eligible personal ChatGPT
+plan, set `VIGILO_EXECUTOR=codex`, `VIGILO_CODEX_AUTH=chatgpt_plan`,
+`CODEX_WIRE_API=responses`, and select models available to your ChatGPT account.
+Run `uv run --python 3.13 --extra webapi python -m src.ai.chatgpt_plan login`
+from the repository root to connect the plan. The login stores a protected
+session in the ignored `.chatgpt-auth/` directory. On a remote host, first
+forward the callback port from your browser machine with
+`ssh -N -L 1455:127.0.0.1:1455 ec2-user@YOUR_HOST`, then open the login URL
+printed on the server in your local browser. The session directory is mounted
+only into the API. The grey-box worker requests short-lived access tokens from
+its authenticated internal listener. For white-box scans, add
+`-f deploy/docker-compose.chatgpt.yml` to the Compose command and set
+`VIGILO_CODEX_AUTH_FILE` to the host's ChatGPT-signed-in Codex `auth.json` path.
+Set `VIGILO_HOST_UID` and `VIGILO_HOST_GID` to the owner of that file so the
+white-box scanner can read it. Start/recreate the stack after login.
+The grey-box client uses the OAuth token on streaming Responses requests, while
+the white-box Codex CLI uses its own ChatGPT sign-in. Signing in requires the
+`chatgpt.tokens.use.direct` permission. Account usage is subject to plan limits.
+This integration uses the locally hosted open-source ChatGPT plan route and
+requires `store: false` and `stream: true` for grey-box requests.
+
+For Daybreak Blue on an approved personal account, set
+`CODEX_CYBER_ACCESS_PROGRAM=daybreak_blue` with an eligible model such as
+`gpt-6-sol` for white-box scans. On the tested ChatGPT plan OAuth route, a
+grey-box request with `daybreak_blue` returned `standard`. The client rejects
+that mismatch so a Daybreak scan fails visibly. If standard safeguards are
+acceptable for a separate run, set
+`VIGILO_GREYBOX_CYBER_ACCESS_PROGRAM=standard` explicitly.
+
 Set `CODEX_CYBER_ACCESS_PROGRAM` in the repo-root `.env`, which is loaded by the API
 and both workers. Supported values are `standard`, `daybreak_blue`, and `daybreak_red`.
 Leaving it unset preserves provider defaults; it does **not** guarantee Daybreak is off.

@@ -1559,10 +1559,11 @@ wheels = [
 
 [[package]]
 name = "vigilo"
-version = "2.0.0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
+    { name = "cryptography" },
     { name = "httpx" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -1577,7 +1578,6 @@ webapi = [
     { name = "alembic" },
     { name = "asyncpg" },
     { name = "croniter" },
-    { name = "cryptography" },
     { name = "fastapi" },
     { name = "fastapi-users", extra = ["sqlalchemy"] },
     { name = "psycopg2-binary" },
@@ -1600,7 +1600,7 @@ requires-dist = [
     { name = "alembic", marker = "extra == 'webapi'", specifier = ">=1.13" },
     { name = "asyncpg", marker = "extra == 'webapi'", specifier = ">=0.29" },
     { name = "croniter", marker = "extra == 'webapi'", specifier = ">=2.0" },
-    { name = "cryptography", marker = "extra == 'webapi'", specifier = ">=42.0" },
+    { name = "cryptography", specifier = ">=42.0" },
     { name = "fastapi", marker = "extra == 'webapi'", specifier = ">=0.115" },
     { name = "fastapi-users", extras = ["sqlalchemy"], marker = "extra == 'webapi'", specifier = ">=14.0" },
     { name = "httpx", specifier = ">=0.28.1" },

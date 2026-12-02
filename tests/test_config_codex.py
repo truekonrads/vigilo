@@ -62,6 +62,18 @@ def test_daybreak_config(tmp_path, program, enabled, catalog):
         catalog or "https://chatgpt.com/backend-api/codex/models")
 
 
+def test_chatgpt_plan_config(tmp_path):
+    out = tmp_path / "config.toml"
+    env = {"PATH": "/usr/bin:/bin", "CODEX_HOME": str(tmp_path),
+           "VIGILO_CODEX_AUTH": "chatgpt_plan",
+           "CODEX_CYBER_ACCESS_PROGRAM": "daybreak_blue"}
+    subprocess.run(["bash", str(SCRIPT), str(TEMPLATE), str(out)], check=True, env=env)
+    config = tomllib.loads(out.read_text())
+    assert config["daybreak"] is True
+    assert config["model"] == "gpt-5-codex"
+    assert "model_provider" not in config
+
+
 @pytest.mark.parametrize("program,wire", [("blue", "responses"), ("daybreak_blue", "chat"),
                                           ("standard", "chat")])
 def test_invalid_daybreak_config_fails(tmp_path, program, wire):

@@ -145,6 +145,8 @@ services:
       # cookie header for authenticated testing) just in time. Internal listener of the
       # API: not published, not proxied by the UI.
       - VIGILO_INTERNAL_API_URL=${VIGILO_INTERNAL_API_URL:-http://api:8081}
+      - VIGILO_CHATGPT_BROKER_SECRET=
+      - PARETO_API_KEY=
       - NO_PROXY=${NO_PROXY:-temporal,localhost,127.0.0.1,0.0.0.0,postgres,api}
       - no_proxy=${NO_PROXY:-temporal,localhost,127.0.0.1,0.0.0.0,postgres,api}
       # The worker shares the repo-root .env with the API (for the model credentials),
@@ -228,6 +230,7 @@ services:
     volumes:
       - vigilo_jobs:/data/jobs
       - vigilo_uploads:/data/uploads
+      - ../.chatgpt-auth:/app/.chatgpt-auth
     depends_on:
       postgres:
         condition: service_healthy
@@ -292,6 +295,7 @@ services:
       VIGILO_API_PORT: ${VIGILO_API_PORT:-8080}
       VIGILO_INTERNAL_PORT: 8081
       VIGILO_INTERNAL_API_URL: ${VIGILO_INTERNAL_API_URL:-http://api:8081}
+      VIGILO_CHATGPT_BROKER_URL: ${VIGILO_INTERNAL_API_URL:-http://api:8081}
       # Keep the internal hostnames off any corporate proxy; targets still use it if set.
       NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,postgres,api}
       no_proxy: ${NO_PROXY:-localhost,127.0.0.1,postgres,api}

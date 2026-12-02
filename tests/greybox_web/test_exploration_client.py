@@ -550,6 +550,56 @@ def test_ssl_context_verifies_and_honours_ca_bundle_env(monkeypatch, tmp_path):
     assert build_ssl_context().verify_mode == ssl.CERT_REQUIRED   # missing file: ignored
 
 
+async def test_chatgpt_plan_stream_requires_completion(monkeypatch):
+    from src.ai import chatgpt_plan
+    monkeypatch.setattr(chatgpt_plan, "access_token", lambda: "test-oauth-token")
+
+    async def handler(request):
+        assert request.headers["authorization"] == "Bearer test-oauth-token"
+        body = json.loads(request.content)
+        assert body["store"] is False and body["stream"] is True
+        assert isinstance(body["input"], list)
+        assert "max_output_tokens" not in body
+        assert body["access_programs"] == {"cyber": "daybreak_blue"}
+        completed = {"type": "response.completed", "response": {
+            "model": "gpt-6-sol", "access_programs": {"cyber": "daybreak_blue"},
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": "hello"}]}],
+            "usage": {"input_tokens": 4, "output_tokens": 2}}}
+        return httpx.Response(200, text=f"data: {json.dumps(completed)}\n\n")
+
+    client = build_client("openai-responses-plan", model="gpt-6-sol",
+                          cyber_access_program="daybreak_blue",
+                          transport=httpx.MockTransport(handler))
+    try:
+        reply = await client.complete("instructions", "user")
+        assert reply.text == "hello" and reply.total_tokens == 6
+    finally:
+        await client.aclose()
+
+
+async def test_chatgpt_plan_rejects_downgraded_daybreak(monkeypatch):
+    from src.ai import chatgpt_plan
+    monkeypatch.setattr(chatgpt_plan, "access_token", lambda: "test-oauth-token")
+
+    async def handler(_request):
+        completed = {"type": "response.completed", "response": {
+            "model": "gpt-6-sol", "access_programs": {"cyber": "standard"},
+            "output": [{"type": "message", "content": [
+                {"type": "output_text", "text": "READY"}]}]}}
+        return httpx.Response(200, text=f"data: {json.dumps(completed)}\n\n")
+
+    client = build_client("openai-responses-plan", model="gpt-6-sol",
+                          cyber_access_program="daybreak_blue",
+                          transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(AgentError, match="instead of") as error:
+            await client.complete("instructions", "user")
+        assert error.value.retryable is False
+    finally:
+        await client.aclose()
+
+
 async def test_pareto_streaming_responses_and_usage():
     async def handler(request):
         assert request.url.path == "/v1/responses"

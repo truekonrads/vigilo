@@ -1,6 +1,6 @@
 """Provider-neutral model client for the exploration agent.
 
-One call shape — ``complete(system, user) -> ModelReply`` — behind three wire
+One call shape — ``complete(system, user) -> ModelReply`` — behind the supported wire
 protocols. Which backend/model a run uses is decided by ``src.greybox_web.modelsel``
 (the backends white-box already defines, selected per target/run); this module only
 speaks the protocol it is handed:
@@ -20,6 +20,7 @@ It never sees a shell, the filesystem, or the target: prompts in, text out.
 from __future__ import annotations
 
 import json
+import asyncio
 import logging
 import os
 import ssl
@@ -493,6 +494,80 @@ class OpenAIResponsesClient(ModelClient):
             mode="json_schema" if schema is not None else "text")
 
 
+class ChatGPTPlanResponsesClient(OpenAIResponsesClient):
+    """Responses over the documented ChatGPT plan OAuth streaming route."""
+
+    async def _call(self, system: str, user: str, max_output_tokens: int,
+                    schema: dict[str, Any] | None) -> ModelReply:
+        from src.ai.chatgpt_plan import access_token
+        from src.greybox_web.exploration.schema import PROPOSAL_TOOL_NAME
+
+        token = await asyncio.to_thread(access_token)
+        body: dict[str, Any] = {
+            "model": self.model, "instructions": system,
+            "input": [{"role": "user", "content": user}],
+            "store": False, "stream": True,
+        }
+        if self.cyber_access_program:
+            body["access_programs"] = {"cyber": self.cyber_access_program}
+        if schema is not None:
+            body["text"] = {"format": {"type": "json_schema",
+                                       "name": PROPOSAL_TOOL_NAME,
+                                       "schema": schema, "strict": False}}
+        start = time.monotonic()
+        completed: dict[str, Any] | None = None
+        terminal_error = ""
+        headers = {"authorization": f"Bearer {token}",
+                   "content-type": "application/json"}
+        try:
+            async with self._http.stream("POST", self.responses_url,
+                                         headers=headers, json=body) as response:
+                if response.status_code in (400, 422) and schema is not None:
+                    raise StructuredRejected(
+                        f"model API rejected structured output ({response.status_code})")
+                if response.status_code >= 400:
+                    error = AgentError(f"model API returned {response.status_code}: "
+                                       f"{(await response.aread())[:200]!r}")
+                    error.retryable = response.status_code not in (400, 401, 403, 422)
+                    raise error
+                async for line in response.aiter_lines():
+                    if not line.startswith("data: ") or line == "data: [DONE]":
+                        continue
+                    event = json.loads(line[6:])
+                    if event.get("type") == "response.completed":
+                        completed = event.get("response") or {}
+                        break
+                    if event.get("type") in ("response.failed", "response.incomplete", "error"):
+                        terminal_error = json.dumps(event.get("response") or event.get("error") or event)[:300]
+                        break
+        except httpx.HTTPError as exc:
+            raise AgentError(f"model transport failed: {_describe(exc)}") from exc
+        if completed is None:
+            raise AgentError(f"model stream ended without completion: {terminal_error}")
+        selected_program = (completed.get("access_programs") or {}).get("cyber")
+        if self.cyber_access_program and selected_program != self.cyber_access_program:
+            error = AgentError(
+                f"model returned cyber access program {selected_program!r} instead of "
+                f"{self.cyber_access_program!r}")
+            error.retryable = False
+            raise error
+        parts = [str(content.get("text") or "")
+                 for item in completed.get("output") or []
+                 if isinstance(item, dict) and item.get("type") == "message"
+                 for content in item.get("content") or []
+                 if isinstance(content, dict) and content.get("type") == "output_text"]
+        text = "".join(parts) or str(completed.get("output_text") or "")
+        if not text:
+            raise AgentError("model stream completed without text content")
+        usage = completed.get("usage") or {}
+        return ModelReply(text=text, model=str(completed.get("model") or self.model),
+                          input_tokens=int(usage.get("input_tokens") or 0),
+                          output_tokens=int(usage.get("output_tokens") or 0),
+                          latency_ms=int((time.monotonic() - start) * 1000),
+                          stop_reason="completed",
+                          mode="json_schema" if schema is not None else "text")
+
+
 class ParetoResponsesClient(OpenAIResponsesClient):
     """Pareto Responses endpoint, which requires SSE streaming for every call."""
 
@@ -620,6 +695,10 @@ def build_client(protocol: str, *, base_url: str = "", api_key: str = "",
             raise AgentUnavailable("openai-responses backend configured but no base URL")
         client = OpenAIResponsesClient(
             base_url=base_url, api_key=api_key, model=model, timeout_s=timeout,
+            cyber_access_program=cyber_access_program, transport=transport)
+    elif protocol == "openai-responses-plan":
+        client = ChatGPTPlanResponsesClient(
+            base_url=OPENAI_DEFAULT_BASE, model=model, timeout_s=timeout,
             cyber_access_program=cyber_access_program, transport=transport)
     elif protocol == "pareto-responses":
         if not base_url or not api_key:
