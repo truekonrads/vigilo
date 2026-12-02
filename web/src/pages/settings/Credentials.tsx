@@ -40,6 +40,8 @@ export function Credentials() {
 
   const [kind, setKind] = useState<Kind>("cookie_header");
   const [username, setUsername] = useState("");
+  const [loginMode, setLoginMode] = useState<"auto" | "browser">("auto");
+  const [loginUrl, setLoginUrl] = useState("");
   const [label, setLabel] = useState("");
   const [secret, setSecret] = useState("");
   const [gitlabUrl, setGitlabUrl] = useState("");
@@ -64,6 +66,8 @@ export function Credentials() {
     setLabel("");
     setSecret("");
     setUsername("");
+    setLoginMode("auto");
+    setLoginUrl("");
     setGitlabUrl("");
     setFormErrors({});
     setFormError(null);
@@ -88,8 +92,11 @@ export function Credentials() {
       const c = await api.createCredential({
         kind,
         label: label.trim(),
-        // a login account is stored as {"user", "password"} (encrypted like any secret)
-        secret: kind === "login_account" ? JSON.stringify({ user: username.trim(), password: secret }) : secret,
+        // Login details are encrypted together; the password is never returned.
+        secret: kind === "login_account" ? JSON.stringify({
+          user: username.trim(), password: secret, body: loginMode,
+          ...(loginUrl.trim() ? { login_url: loginUrl.trim() } : {}),
+        }) : secret,
         gitlab_base_url: kind === "gitlab_token" && gitlabUrl.trim() ? gitlabUrl.trim() : null,
       });
       setSecret("");
@@ -256,6 +263,26 @@ export function Credentials() {
                   aria-describedby={`${ids}-gl-err`}
                 />
                 <FieldError id={`${ids}-gl-err`} messages={errorsFor(formErrors, "gitlab_base_url")} />
+              </div>
+            )}
+            {kind === "login_account" && (
+              <div className="grid gap-3">
+                <div>
+                  <label htmlFor={`${ids}-login-mode`} className="mb-1 block text-sm text-slate">Sign-in method</label>
+                  <select id={`${ids}-login-mode`} className="field" value={loginMode}
+                    onChange={(e) => setLoginMode(e.target.value as "auto" | "browser")}>
+                    <option value="auto">Direct form or API</option>
+                    <option value="browser">Browser sign-in (SSO / Keycloak)</option>
+                  </select>
+                  <p className="mt-1 text-xs text-slate">Browser sign-in follows redirects only to hosts allowed by the target scope.</p>
+                </div>
+                <div>
+                  <label htmlFor={`${ids}-login-url`} className="mb-1 block text-sm text-slate">Sign-in start URL (optional)</label>
+                  <input id={`${ids}-login-url`} className="field mono" value={loginUrl}
+                    onChange={(e) => setLoginUrl(e.target.value)}
+                    placeholder={loginMode === "browser" ? "Use target base URL" : "/login"} />
+                  <p className="mt-1 text-xs text-slate">Leave empty to start at the target base URL.</p>
+                </div>
               </div>
             )}
             {formError && <p role="alert" className="text-sm text-severity-critical">{formError}</p>}

@@ -242,7 +242,7 @@ export function OverviewTab({ run, elapsedS }: { run: RunRead; elapsedS: number 
               {run.scope_summary.map((s, i) => <li key={i} className="break-words">{s}</li>)}
             </ul>
             <dl className="mt-3 space-y-2">
-              <Row label="Authentication">{run.credential ? `Cookie: ${run.credential.label}` : "None (unauthenticated)"}</Row>
+              <Row label="Existing session cookie">{run.credential ? `Cookie: ${run.credential.label}` : "None"}</Row>
               <Row label="Network path">
                 {run.egress_proxy ? `Via egress proxy: ${run.egress_proxy.name}` : "Direct"}
               </Row>

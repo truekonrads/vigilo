@@ -293,7 +293,8 @@ def _identity(ctx: ToolContext) -> tuple[str, str | None, str | None]:
     return want, ctx.http.session_cookie(want), want
 
 
-def _handler(ctx: ToolContext, call: _Call, guard_session: str | None):
+def _handler(ctx: ToolContext, call: _Call, guard_session: str | None,
+             auth_capture: dict[str, Any] | None = None):
     """The route handler: every request the page makes, answered by the guard."""
     from src.greybox_web.netguard import (
         BudgetExhausted,
@@ -333,8 +334,22 @@ def _handler(ctx: ToolContext, call: _Call, guard_session: str | None):
                                  "resource": req.resource_type})
             await route.abort("blockedbyclient")
             return
-        headers = [(k, v) for k, v in (await req.all_headers()).items()
+        request_headers = await req.all_headers()
+        headers = [(k, v) for k, v in request_headers.items()
                    if k.lower() not in _DROP_REQ and not k.startswith(":")]
+        request_session = guard_session
+        # During an operator-authorised browser login, the SPA receives an OIDC
+        # token and attaches it to its API requests. The guard normally owns all
+        # Authorization headers, so register that browser-issued Bearer token as
+        # the named identity before forwarding the first authenticated request.
+        # Other browser calls never enable this path.
+        if auth_capture and auth_capture.get("enabled"):
+            bearer = request_headers.get("authorization", "")
+            if bearer.startswith("Bearer ") and len(bearer) > 23:
+                if bearer != auth_capture.get("last_bearer"):
+                    ctx.http.establish_session(auth_capture["label"], None, bearer)
+                    auth_capture["last_bearer"] = bearer
+                request_session = auth_capture["label"]
         cookie = (await req.header_value("cookie")) or ""
         body = req.post_data_buffer
         try:
@@ -345,7 +360,7 @@ def _handler(ctx: ToolContext, call: _Call, guard_session: str | None):
             resp = await ctx.http.request(
                 req.method, url, headers=headers, body=body,
                 content_type=await req.header_value("content-type"),
-                follow=not is_nav, session=guard_session, cookie=cookie)
+                follow=not is_nav, session=request_session, cookie=cookie)
         except ScopeViolation as exc:
             call.blocked.append({"url": _clean_url(url), "reason": exc.reason,
                                  "resource": req.resource_type, "method": req.method})
@@ -369,6 +384,11 @@ def _handler(ctx: ToolContext, call: _Call, guard_session: str | None):
             await route.abort("blockedbyclient")
             return
         call.exchange_ids.extend(i for i in (resp.exchange_ids or []) if i is not None)
+        if (auth_capture and request_session == auth_capture.get("label")
+                and 200 <= resp.status < 300
+                and not _is_idp_url(url, scope)):
+            auth_capture["successful_requests"] = (
+                auth_capture.get("successful_requests", 0) + 1)
         location = resp.header("location") if 300 <= resp.status < 400 else None
         if location:
             target = urljoin(url, location.strip())
@@ -448,14 +468,17 @@ async def _ws_refuse(ws_route, call: _Call) -> None:
         pass
 
 
-async def _page(ctx: ToolContext, call: _Call):
-    identity, cookie, guard_session = _identity(ctx)
+async def _page(ctx: ToolContext, call: _Call, *,
+                login_identity: str | None = None,
+                auth_capture: dict[str, Any] | None = None):
+    identity, cookie, guard_session = _identity(ctx) if login_identity is None else (
+        login_identity, None, "anon")
     sess = session_for(ctx)
     bctx = await sess.context(identity, cookie, ctx.base_url,
                               ctx.http.jar(identity) if hasattr(ctx.http, "jar")
                               else None)
     page = await bctx.new_page()
-    await page.route("**/*", _handler(ctx, call, guard_session))
+    await page.route("**/*", _handler(ctx, call, guard_session, auth_capture))
     try:
         await page.route_web_socket("**/*", lambda ws: _ws_refuse(ws, call))
     except AttributeError:                             # Playwright < 1.48
@@ -750,6 +773,86 @@ def _unavailable(tool: str, url: str) -> ToolResult:
 
 
 # --------------------------------------------------------------------- tools
+
+
+async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
+                        ) -> ToolResult:
+    """Submit an operator's account through an in-scope browser login form.
+
+    Starting at the application URL lets an OIDC client create its own state and
+    PKCE verifier before redirecting to the identity provider. Only a form on an
+    allowed host receives the credentials. The page's Bearer token is captured
+    by the route guard, then registered as this run's named identity.
+    """
+    from src.greybox_web import redaction
+
+    start = urljoin(ctx.base_url, str(secret.get("login_url") or ctx.base_url))
+    if not ctx.scope.check_url(start).allowed:
+        return ToolResult(summary=f"browser login for {label}: start URL out of scope",
+                          counts={"established": 0})
+    if not available():
+        return ToolResult(summary=f"browser login for {label}: browser unavailable",
+                          counts={"established": 0})
+    redaction.register_secret(str(secret["password"]))
+    call = _Call()
+    capture: dict[str, Any] = {"label": label, "enabled": False}
+    page, identity = await _page(ctx, call, login_identity=label,
+                                 auth_capture=capture)
+    reason = "login did not return to the application"
+    established = False
+    try:
+        await page.goto(start, wait_until="domcontentloaded")
+        await _settle(page, 1000)
+        password = page.locator('input[type="password"]').first
+        if await password.count() == 0:
+            reason = "no password form appeared"
+        else:
+            form = password.locator("xpath=ancestor::form[1]")
+            action = await form.evaluate("f => f.action") if await form.count() else ""
+            if not action or not ctx.scope.check_url(action).allowed:
+                reason = "login form action is outside the run's scope"
+            else:
+                user = form.locator('input[name="username"], input[name="email"], '
+                                    'input[type="email"], input[type="text"]').first
+                if await user.count() == 0:
+                    reason = "no username field appeared"
+                else:
+                    await user.fill(str(secret["user"]))
+                    await password.fill(str(secret["password"]))
+                    capture["enabled"] = True
+                    submit = form.locator('button[type="submit"], '
+                                          'input[type="submit"]').first
+                    if await submit.count():
+                        await submit.click()
+                    else:
+                        await password.press("Enter")
+                    await _settle(page, 1800)
+                    await _protect_jar(page, ctx, label)
+                    app_host = urlsplit(ctx.base_url).hostname
+                    final = urlsplit(page.url)
+                    established = (final.hostname == app_host and
+                                   capture.get("successful_requests", 0) > 0 and
+                                   label in {s.get("label") for s in ctx.http.sessions()})
+                    if established:
+                        reason = "browser session established"
+        return ToolResult(
+            summary=f"browser login for {label}: {reason}",
+            counts={"requests": len(call.requests),
+                    "established": int(established)},
+            observations=[Observation(
+                key=f"auth.login|browser|{label}",
+                label=f"browser login for account {label}: {reason}",
+                url=start, exchange_ids=call.exchange_ids[:20],
+                facts={"account": label, "method": "browser",
+                       "established": established,
+                       "final_host": urlsplit(page.url).hostname,
+                       "blocked": len(call.blocked)})])
+    finally:
+        await _close_page(page, ctx, identity)
+        if not established:
+            ctx.http.discard_session(label)
+            ctx.http.forget_jar(label)
+            await session_for(ctx).discard(label)
 
 
 async def visit(ctx: ToolContext) -> ToolResult:

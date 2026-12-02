@@ -227,8 +227,10 @@ checks the Location header without following it.
 knowledge says allow_auth_testing and a login form was discovered; tries a fixed \
 short list of well-known default pairs.
 - auth.login: {url, account, user_field?, password_field?, method?} — when the \
-knowledge's run section lists accounts and a login form is known: establish a \
-session for one named account. The credentials come from the operator's vault; \
+knowledge's run section lists accounts: establish a session for one named \
+account. If its configured body is browser, the tool starts at the target or \
+configured sign-in URL and follows the in-scope browser flow; pass the account \
+label and do not guess an IdP token endpoint. Credentials come from the vault; \
 you name the account by label, you never see or send the secret yourself. The \
 session it establishes is reusable by every later action of this run.
 - authz.object: {url} — object-level access testing: fetch one object URL under \
