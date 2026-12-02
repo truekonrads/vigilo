@@ -486,6 +486,33 @@ class PreflightResult(BaseModel):
     elapsed_ms: int
 
 
+class LoginValidationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    authorization_confirmed: bool = False
+    login_url: str | None = Field(default=None, max_length=500)
+
+    @field_validator("login_url")
+    @classmethod
+    def _trim_login_url(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
+
+
+class AccountLoginValidation(BaseModel):
+    label: str
+    established: bool
+    detail: str
+    requests: int
+    elapsed_ms: int
+    final_host: str | None = None
+
+
+class LoginValidationResponse(BaseModel):
+    ok: bool
+    login_url: str | None
+    accounts: list[AccountLoginValidation]
+    elapsed_ms: int
+
+
 # ------------------------------------------------------------------ unified analyses
 
 

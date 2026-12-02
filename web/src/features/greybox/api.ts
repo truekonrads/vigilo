@@ -5,7 +5,7 @@ import type {
   AssetDetail, AssetGraphResponse, AssetNode, CancelRunRequest, ResumeRunRequest,
   Defense, DefenseDownloadFormat, SecurityModelView, DefenseFilter, Finding, FindingStatus, FindingSummary, GreyboxConfig, Severity, Hint, HintCreate, ReportRead, Page, RunRead, RunStatus, RunSummary, StartRunRequest,
   Exchange, ExchangeList, TrafficQuery, TargetCreate, TargetRead, TargetUpdate, TargetValidation,
-  EgressProxy, EgressProxyWrite, AvailableEgressProxy, PreflightResult,
+  EgressProxy, EgressProxyWrite, AvailableEgressProxy, PreflightResult, LoginValidationResponse,
 } from "./types";
 
 function qs(params: Record<string, string | number | boolean | null | undefined>): string {
@@ -36,6 +36,8 @@ export const greyboxApi = {
 
   preflight: (targetId: string) =>
     request<PreflightResult>(`/greybox/targets/${encodeURIComponent(targetId)}/preflight`, { method: "POST" }),
+  validateLogin: (targetId: string, body: { authorization_confirmed: boolean; login_url?: string }) =>
+    request<LoginValidationResponse>(`/greybox/targets/${encodeURIComponent(targetId)}/validate-login`, { method: "POST", ...json(body) }),
 
   egressProxies: () => request<EgressProxy[]>("/greybox/egress-proxies"),
   createEgressProxy: (body: EgressProxyWrite) =>

@@ -155,6 +155,20 @@ export interface TargetRead {
   assessment_mode?: AssessmentMode;
 }
 
+export interface LoginValidationResponse {
+  ok: boolean;
+  login_url: string | null;
+  elapsed_ms: number;
+  accounts: {
+    label: string;
+    established: boolean;
+    detail: string;
+    requests: number;
+    elapsed_ms: number;
+    final_host: string | null;
+  }[];
+}
+
 /**
  * One validation error. `loc` always starts with "body" and may contain numeric list
  * indexes, e.g. ["body","scope","allowed_hosts",1] (same shape as a 422 `detail[]`).
