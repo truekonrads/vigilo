@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from src.greybox_web import coverage, progress, skillbook
+from src.greybox_web import authboundary, coverage, progress, skillbook
 from src.greybox_web.exploration.explorer import system_prompt
 from src.greybox_web.tools.routes import infer
 
@@ -116,6 +116,36 @@ def test_engine_evidence_claims_and_blocks():
     assert st4["object-ownership"].status == "blocked"
     assert st4["object-ownership"].category == "authorisation"
     assert _state("hardening", _facts())["exposure-network"].status == "not_applicable"
+
+
+def test_authenticated_app_visit_overrides_historical_anon_idp_block():
+    base = "https://app.example.test/thorns/"
+    observations = [
+        {"key": "browser.visit|anon|root", "facts": {
+            "identity": "anon", "final_url": "https://iam.example.test/realms/x/login",
+            "requests": 12}},
+        {"key": "browser.visit|tester|root", "facts": {
+            "identity": "tester", "final_url": "https://app.example.test/thorns/dashboard",
+            "requests": 28}},
+        {"key": "browser.visit|other|root", "facts": {
+            "identity": "other", "final_url": "https://iam.example.test/realms/x/login",
+            "requests": 15}},
+        {"key": "browser.visit|stale|root", "facts": {
+            "identity": "stale", "final_url": base, "requests": 1,
+            "auth": {"state": "identity_provider"}}},
+    ]
+    assert authboundary.authenticated_application_visits(observations, base) == {"tester"}
+    state = _state("auth-boundaries", _facts(
+        base_url=base, auth_states=("identity_provider",),
+        observations=observations))
+    assert state["session-validity"].status == "satisfied"
+    auth = authboundary.summarise([coverage.AuthState(coverage.AUTH_IDP)],
+                                  authenticated_application=True)
+    assert not auth.blocked
+    verdict = coverage.assess(coverage.CoverageInput(
+        auth=auth, frontier=1, page_budget_left=10))
+    assert verdict.outcome == coverage.PARTIAL
+    assert all("Everything behind the login" not in x for x in verdict.limitations)
 
 
 def test_coverage_distinguishes_unfinished_blocked_and_unauthorised():

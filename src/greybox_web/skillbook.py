@@ -64,7 +64,8 @@ BLOCK_CATEGORIES = ("authentication", "authorisation", "capability", "target")
 LOADED_PREFIX = "skill.loaded|"
 CLAIM_PREFIX = "skill.claim|"
 
-_PREDICATES = {"tool_done", "asset", "observation", "finding", "all_tested", "any",
+_PREDICATES = {"tool_done", "asset", "observation", "authenticated_visit",
+               "finding", "all_tested", "any",
                "all", "identities"}
 _CONDITIONS = {"capability_missing", "mode_not", "auth_state", "no_asset",
                "identities_lt", "any"}
@@ -244,6 +245,7 @@ class RunFacts:
     """What a definition-of-done predicate may look at (read once per evaluation)."""
 
     mode: str = "web"
+    base_url: str = ""
     capabilities: frozenset[str] = frozenset()
     work: list[dict] = field(default_factory=list)          # {id, tool, status, target}
     assets: list[dict] = field(default_factory=list)        # {kind, key, data, tested}
@@ -278,7 +280,7 @@ async def run_facts(session, run_id, scope, *, identities: int | None = None) ->
         GreyboxGraphNode.kind == "observation"))).all()
     finds = (await session.scalars(select(GreyboxFinding).where(
         GreyboxFinding.run_id == run_id))).all()
-    f = RunFacts(mode=scope.mode,
+    f = RunFacts(mode=scope.mode, base_url=run.base_url if run else "",
                  capabilities=modes.for_scope(scope).allowed,
                  auth_states=tuple((run.auth_states or []) if run else ()))
     f.work = [{"id": str(w.id), "tool": w.tool, "status": w.status,
@@ -373,6 +375,16 @@ def _evidence(pred: dict, f: RunFacts) -> tuple[bool, list[str]]:
             if len(hit) < int(spec.get("min", 1)):
                 return False, []
             refs += hit[:3]
+        elif key == "authenticated_visit":
+            from src.greybox_web.authboundary import authenticated_application_visits
+            labels = authenticated_application_visits(f.observations, f.base_url)
+            minimum = int(spec.get("min", 1)) if isinstance(spec, dict) else 1
+            if len(labels) < minimum:
+                return False, []
+            refs += [o["key"] for o in f.observations
+                     if o["key"].startswith("browser.visit|")
+                     and isinstance(o["facts"], dict)
+                     and o["facts"].get("identity") in labels][:3]
         elif key == "finding":
             statuses = spec.get("status") or ["verified", "candidate", "rejected"]
             hit = [x["title"] for x in f.findings
