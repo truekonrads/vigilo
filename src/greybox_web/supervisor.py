@@ -1997,6 +1997,14 @@ class RunSupervisor:
         from src.greybox_web.tools.routes import examined_surface
         surf = examined_surface(endpoints)
         states = [coverage.AuthState(s) for s in (run.auth_states or [])]
+        visit_nodes = (await session.scalars(
+            select(GreyboxGraphNode).where(
+                GreyboxGraphNode.run_id == self.run_id,
+                GreyboxGraphNode.kind == "observation",
+                GreyboxGraphNode.key.like("browser.visit|%")))).all()
+        reached_app = authboundary.authenticated_application_visits(
+            [{"key": n.key, "facts": (n.data or {}).get("facts") or {}}
+             for n in visit_nodes], run.base_url)
         st = self.planner.state if self.planner is not None else None
         pending = int(await session.scalar(
             select(func.count()).select_from(GreyboxWorkOrder).where(
@@ -2068,7 +2076,8 @@ class RunSupervisor:
             gaps=pending,
             unverified_findings=unverified,
             identities=len(self.client.sessions()) if self.client else 0,
-            auth=authboundary.summarise(states),
+            auth=authboundary.summarise(
+                states, authenticated_application=bool(reached_app)),
             budget_stop=self._budget_stop or ("model" if self._model_budget_spent else None),
             stopped_by=None))
 

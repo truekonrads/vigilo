@@ -15,7 +15,8 @@ criteria:
     evidence: {any: [{tool_done: [auth.login]}, {tool_done: [browser.visit, browser.cookies]}]}
   - id: session-validity
     phase: A
-    text: Each identity shown to reach the application (not a login page or IdP)
+    text: A named identity shown to reach the application (not a login page or IdP)
+    evidence: {authenticated_visit: {min: 1}}
     blocked_when: {auth_state: [identity_provider, expired, missing]}
     blocked_category: authentication
   - id: idp-boundary

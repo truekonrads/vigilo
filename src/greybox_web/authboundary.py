@@ -128,13 +128,46 @@ def detect(*, requested_url: str, final_url: str | None,
     return coverage.AuthState()
 
 
-def summarise(states: list[coverage.AuthState]) -> coverage.AuthState:
+def authenticated_application_visits(observations: list[dict],
+                                     base_url: str) -> set[str]:
+    """Named identities whose browser visit returned to the application host."""
+    host = _host(base_url)
+    reached: set[str] = set()
+    if not host:
+        return reached
+    for observation in observations:
+        if not str(observation.get("key") or "").startswith("browser.visit|"):
+            continue
+        facts = observation.get("facts") or {}
+        if not isinstance(facts, dict):
+            continue
+        identity = str(facts.get("identity") or "")
+        final_url = str(facts.get("final_url") or "")
+        path = urlsplit(final_url).path.lower()
+        auth = facts.get("auth")
+        if isinstance(auth, dict) and auth.get("state") not in (None, "ok"):
+            continue
+        if (identity and identity != "anon" and _host(final_url) == host
+                and not looks_like_identity_provider(final_url)
+                and not LOGIN_PATH.search(path)
+                and path.rstrip("/").split("/")[-1] not in
+                {"login", "signin", "sign-in"}
+                and int(facts.get("requests") or 0) > 0):
+            reached.add(identity)
+    return reached
+
+
+def summarise(states: list[coverage.AuthState], *,
+              authenticated_application: bool = False) -> coverage.AuthState:
     """The run's auth verdict from every response it saw.
 
-    An identity provider seen anywhere wins (it is the strongest statement that the
-    run was not looking at the application); otherwise the most common non-ok state.
+    An IdP redirect blocks coverage only until an authenticated browser visit
+    reaches the application. Other blocked states retain their usual priority.
     """
-    blocked = [s for s in states if s.blocked]
+    # An anonymous redirect is historical evidence of the boundary, but does not
+    # mean the assessment stayed blocked after a named identity reached the app.
+    blocked = [s for s in states if s.blocked and not
+               (authenticated_application and s.state == coverage.AUTH_IDP)]
     if not blocked:
         return coverage.AuthState()
     for rank in (coverage.AUTH_IDP, coverage.AUTH_EXPIRED, coverage.AUTH_MISSING):
