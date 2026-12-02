@@ -10,6 +10,7 @@ speaks the protocol it is handed:
 * ``openai``    — any OpenAI-compatible ``/chat/completions`` endpoint (OpenAI,
   LiteLLM, Ollama, vLLM);
 * ``openai-responses`` — the OpenAI Responses API (``/responses``), Codex's default;
+* ``pareto-responses`` — Pareto's streaming Responses API;
 * ``fake``      — a deterministic responder, dev mode and tests only.
 
 The client is transport-injectable (``httpx.MockTransport`` in tests), enforces a
@@ -492,6 +493,78 @@ class OpenAIResponsesClient(ModelClient):
             mode="json_schema" if schema is not None else "text")
 
 
+class ParetoResponsesClient(OpenAIResponsesClient):
+    """Pareto Responses endpoint, which requires SSE streaming for every call."""
+
+    async def _call(self, system: str, user: str, max_output_tokens: int,
+                    schema: dict[str, Any] | None) -> ModelReply:
+        from src.greybox_web.exploration.schema import PROPOSAL_TOOL_NAME
+
+        body: dict[str, Any] = {
+            "model": self.model, "instructions": system, "input": user,
+            "max_output_tokens": max_output_tokens, "stream": True,
+        }
+        if schema is not None:
+            body["text"] = {"format": {"type": "json_schema",
+                                       "name": PROPOSAL_TOOL_NAME, "schema": schema,
+                                       "strict": False}}
+        start = time.monotonic()
+        result: dict[str, Any] | None = None
+        terminal_error = ""
+        try:
+            async with self._http.stream(
+                "POST", self.responses_url,
+                headers={"authorization": f"Bearer {self.api_key}",
+                         "content-type": "application/json"}, json=body,
+            ) as response:
+                if response.status_code in (400, 422) and schema is not None:
+                    raise StructuredRejected(
+                        f"model API rejected structured output ({response.status_code})")
+                if response.status_code >= 400:
+                    error = AgentError(f"model API returned {response.status_code}: "
+                                       f"{(await response.aread())[:200]!r}")
+                    error.retryable = response.status_code not in (400, 401, 403, 422)
+                    raise error
+                async for line in response.aiter_lines():
+                    if not line.startswith("data: ") or line == "data: [DONE]":
+                        continue
+                    try:
+                        event = json.loads(line[6:])
+                    except ValueError as exc:
+                        raise AgentError("model stream returned malformed JSON") from exc
+                    kind = event.get("type")
+                    if kind in ("response.completed", "response.incomplete"):
+                        result = event.get("response") or {}
+                        break
+                    if kind in ("response.failed", "error"):
+                        terminal_error = json.dumps(
+                            event.get("response") or event.get("error") or event)[:300]
+                        break
+        except httpx.HTTPError as exc:
+            raise AgentError(f"model transport failed: {_describe(exc)}") from exc
+        if result is None:
+            raise AgentError(f"model stream ended without completion: {terminal_error}")
+        parts = [str(content.get("text") or "")
+                 for item in result.get("output") or []
+                 if isinstance(item, dict) and item.get("type") == "message"
+                 for content in item.get("content") or []
+                 if isinstance(content, dict) and content.get("type") == "output_text"]
+        text = "".join(parts) or str(result.get("output_text") or "")
+        status = str(result.get("status") or "")
+        reason = str((result.get("incomplete_details") or {}).get("reason") or "")
+        truncated = status == "incomplete" or reason in ("max_output_tokens", "max_tokens")
+        if not text and not truncated:
+            raise AgentError("model stream completed without text content")
+        usage = result.get("usage") or {}
+        return ModelReply(
+            text=text, model=str(result.get("model") or self.model),
+            input_tokens=int(usage.get("input_tokens") or 0),
+            output_tokens=int(usage.get("output_tokens") or 0),
+            latency_ms=int((time.monotonic() - start) * 1000),
+            stop_reason=reason or status, truncated=truncated,
+            mode="json_schema" if schema is not None else "text")
+
+
 Responder = Callable[[str, str], str]
 
 
@@ -548,6 +621,12 @@ def build_client(protocol: str, *, base_url: str = "", api_key: str = "",
         client = OpenAIResponsesClient(
             base_url=base_url, api_key=api_key, model=model, timeout_s=timeout,
             cyber_access_program=cyber_access_program, transport=transport)
+    elif protocol == "pareto-responses":
+        if not base_url or not api_key:
+            raise AgentUnavailable("Pareto backend needs PARETO_BASE_URL and PARETO_API_KEY")
+        client = ParetoResponsesClient(
+            base_url=base_url, api_key=api_key, model=model,
+            timeout_s=timeout, transport=transport)
     elif protocol == "fake":
         # The default fake is a knowledge-reactive model (fake.py); tests inject
         # their own responder or client.

@@ -113,7 +113,7 @@ class GreyboxTarget(Base):
     disabled_capabilities: Mapped[list] = mapped_column(JSON, default=list,
                                                         nullable=False)
     # Model choice for the exploration agent (src/greybox_web/modelsel.py): a white-box
-    # backend id (claude | codex | opencode | fake) and one of its models. Empty = the
+    # backend id (claude | codex | opencode | pareto | fake) and one of its models. Empty = the
     # platform default. Snapshotted onto each run at start.
     model_backend: Mapped[str] = mapped_column(String(16), default="", nullable=False)
     model: Mapped[str] = mapped_column(String(100), default="", nullable=False)

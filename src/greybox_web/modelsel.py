@@ -3,8 +3,9 @@
 Grey-box reuses the backends white-box already defines (``src/ai``, ``admin_config``):
 ``claude`` (Anthropic API or Azure Foundry), ``codex`` (OpenAI-compatible endpoint) and
 ``opencode`` (LiteLLM gateway), configured through the same ``ANTHROPIC_*`` / ``CODEX_*``
-/ ``LITELLM_*`` variables. The user picks a backend and model per target (copied onto
-each run); ``fake`` exists only when ``VIGILO_DEV_MODE`` is on.
+/ ``LITELLM_*`` variables. ``pareto`` uses its own API key for grey-box only. The user
+picks a backend and model per target (copied onto each run); ``fake`` exists only when
+``VIGILO_DEV_MODE`` is on.
 
 Variables are read from the process environment, overlaid on the repo ``.env`` (the
 local dev convention), so an app started from the repo root works from ``.env`` alone.
@@ -22,6 +23,9 @@ FAKE = "fake"
 ANTHROPIC = "anthropic"      # wire protocols understood by exploration/client.py
 OPENAI_CHAT = "openai"
 OPENAI_RESPONSES = "openai-responses"
+PARETO_RESPONSES = "pareto-responses"
+PARETO_DEFAULT_BASE = "https://api.paretoinference.com/v1"
+PARETO_DEFAULT_MODEL = "z-ai/glm-5.3-flash"
 
 OPENAI_DEFAULT_BASE = "https://api.openai.com/v1"
 _TIERS = ("medium", "large", "small")   # medium first: the default model
@@ -149,6 +153,20 @@ def _opencode(env: Mapping[str, str]) -> Backend:
                    Credentials(OPENAI_CHAT, base, key))
 
 
+def _pareto(env: Mapping[str, str]) -> Backend:
+    """Pareto's streaming Responses API is used only for grey-box exploration."""
+    model = _g(env, "PARETO_MODEL") or PARETO_DEFAULT_MODEL
+    models = (model,)
+    key = _g(env, "PARETO_API_KEY")
+    if not key:
+        return Backend("pareto", "Pareto Inference (GLM-5.3 Flash)", False,
+                       "set PARETO_API_KEY", models)
+    return Backend("pareto", "Pareto Inference (GLM-5.3 Flash)", True, "", models,
+                   Credentials(PARETO_RESPONSES,
+                               _g(env, "PARETO_BASE_URL") or PARETO_DEFAULT_BASE,
+                               key))
+
+
 def backends(env: Mapping[str, str] | None = None,
              dev_mode: bool | None = None) -> list[Backend]:
     """Every backend, available or not (with the reason), plus ``fake`` in dev mode."""
@@ -156,7 +174,7 @@ def backends(env: Mapping[str, str] | None = None,
     if dev_mode is None:
         from src.webapi.settings import get_settings
         dev_mode = bool(get_settings().dev_mode)
-    out = [_claude(env), _codex(env), _opencode(env)]
+    out = [_claude(env), _codex(env), _opencode(env), _pareto(env)]
     if dev_mode:
         out.append(Backend(FAKE, "Fake model (development only)", True, "",
                            ("fake-explorer",), Credentials(FAKE)))
@@ -165,8 +183,8 @@ def backends(env: Mapping[str, str] | None = None,
 
 def default_choice(env: Mapping[str, str] | None = None,
                    dev_mode: bool | None = None) -> tuple[str, str] | None:
-    """The backend/model used when the target has none: the white-box executor
-    (``VIGILO_EXECUTOR`` / auto-detection) if usable, else the first usable backend."""
+    """The backend/model used when the target has none: the explicit grey-box
+    preference, then the white-box executor, then the first usable backend."""
     env = load_env() if env is None else env
     avail = [b for b in backends(env, dev_mode) if b.available]
     if not avail:
@@ -176,6 +194,12 @@ def default_choice(env: Mapping[str, str] | None = None,
     # "fake" is only ever chosen explicitly unless it is all there is (dev/tests).
     real = [b for b in avail if b.id != FAKE]
     pool = real or avail
+    preferred = _g(env, "VIGILO_GREYBOX_DEFAULT_BACKEND").lower()
+    if preferred:
+        pick = next((b for b in pool if b.id == preferred), None)
+        if pick is None:
+            return None
+        return pick.id, pick.models[0]
     pick = next((b for b in pool if b.id == want), pool[0])
     return pick.id, pick.models[0]
 
@@ -205,8 +229,8 @@ def validate_choice(backend: str, model: str, env: Mapping[str, str] | None = No
 
 
 NO_MODEL_MESSAGE = ("No AI model configured for grey-box exploration. Configure a "
-                    "backend (ANTHROPIC_API_KEY or ANTHROPIC_FOUNDRY_API_KEY + "
-                    "ANTHROPIC_FOUNDRY_BASE_URL, CODEX_*, LITELLM_*) as for white-box scans.")
+                    "backend (ANTHROPIC_API_KEY, CODEX_*, LITELLM_* or PARETO_API_KEY) "
+                    "and check VIGILO_GREYBOX_DEFAULT_BACKEND if set.")
 
 
 def resolve_model(run_or_target: Any, env: Mapping[str, str] | None = None,

@@ -59,9 +59,9 @@ budgets. Operator options: `docs/assessment-options.md`.
 
 #### AI model for grey-box exploration
 
-Grey-box has **no variables of its own for providers**: it reuses the white-box backends and their
-variables (read from the process environment, overlaid on the repo-root `.env` when the API/worker
-is started from the repo root, so a working `.env` is enough). `GET /greybox/config` lists them under
+Grey-box can reuse the white-box backends or use Pareto Inference with its own API key. Variables
+are read from the process environment, overlaid on the repo-root `.env` when the API/worker
+is started from the repo root, so a working `.env` is enough. `GET /greybox/config` lists them under
 `agent.backends` (id, label, models, availability and the reason it is unavailable; never keys), and
 each target stores the user's choice (`model_backend`, `model`; empty = default). A run snapshots it at
 start and is refused with **409 "No AI model configured for grey-box exploration..."** when the
@@ -72,7 +72,13 @@ selected (or default) backend is unusable.
 | `claude` | `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN`, or Foundry: `ANTHROPIC_FOUNDRY_API_KEY` + `ANTHROPIC_FOUNDRY_BASE_URL` (or `ANTHROPIC_FOUNDRY_RESOURCE`). Bedrock is not supported | `ANTHROPIC_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` (or the built-in defaults) |
 | `codex` | `CODEX_API_KEY` (or `OPENAI_API_KEY`), optional `CODEX_BASE_URL`; `CODEX_WIRE_API=responses` (default) or `chat` | `CODEX_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` |
 | `opencode` | `LITELLM_BASE_URL` + `LITELLM_API_KEY` | `OPENCODE_MEDIUM_MODEL`, `_LARGE_MODEL`, `_SMALL_MODEL` |
+| `pareto` | `PARETO_API_KEY`; optional `PARETO_BASE_URL` (default `https://api.paretoinference.com/v1`) | `PARETO_MODEL` (default `z-ai/glm-5.3-flash`) |
 | `fake` | only with `VIGILO_DEV_MODE=true`; deterministic, for tests and E2E | `fake-explorer` |
+
+Set `VIGILO_GREYBOX_DEFAULT_BACKEND=pareto` to select Pareto for new targets that
+leave the model choice empty. Explicit per-target selections still take precedence.
+Pareto requires streaming Responses requests. Keep `VIGILO_EXECUTOR=codex` for
+white-box scans when using the signed-in Codex CLI.
 
 ### Daybreak (white-box Codex and grey-box Responses)
 

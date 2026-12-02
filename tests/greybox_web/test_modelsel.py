@@ -57,6 +57,19 @@ def test_opencode_litellm_strips_prefix():
     assert b.available and all("/" not in x for x in b.models)
 
 
+def test_pareto_is_greybox_default_independent_of_whitebox():
+    env = {"VIGILO_EXECUTOR": "codex", "CODEX_API_KEY": "codex-key",
+           "PARETO_API_KEY": "pareto-key", "VIGILO_GREYBOX_DEFAULT_BACKEND": "pareto"}
+    b = by_id(env)["pareto"]
+    assert b.available and b.models == ("z-ai/glm-5.3-flash",)
+    assert b.credentials.protocol == "pareto-responses"
+    assert b.credentials.base_url == "https://api.paretoinference.com/v1"
+    assert "pareto-key" not in repr(b)
+    assert m.default_choice(env, False) == ("pareto", "z-ai/glm-5.3-flash")
+    assert m.validate_choice("pareto", "", env, False) == m.default_choice(env, False)
+    assert m.default_choice({"VIGILO_GREYBOX_DEFAULT_BACKEND": "pareto"}, False) is None
+
+
 @pytest.mark.parametrize("program", ["", "standard", "daybreak_blue", "daybreak_red"])
 def test_codex_access_program(program):
     b = by_id({"CODEX_API_KEY": "k", "CODEX_CYBER_ACCESS_PROGRAM": program})["codex"]

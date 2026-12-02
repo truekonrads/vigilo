@@ -548,3 +548,41 @@ def test_ssl_context_verifies_and_honours_ca_bundle_env(monkeypatch, tmp_path):
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
     monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(tmp_path / "missing.pem"))
     assert build_ssl_context().verify_mode == ssl.CERT_REQUIRED   # missing file: ignored
+
+
+async def test_pareto_streaming_responses_and_usage():
+    async def handler(request):
+        assert request.url.path == "/v1/responses"
+        assert request.headers["authorization"] == "Bearer pareto-test-key"
+        body = json.loads(request.content)
+        assert body["stream"] is True and body["max_output_tokens"] == 200
+        assert body["model"] == "z-ai/glm-5.3-flash"
+        completed = {"type": "response.completed", "response": {
+            "status": "completed", "model": body["model"],
+            "output": [{"type": "reasoning", "summary": []},
+                       {"type": "message", "content": [
+                           {"type": "output_text", "text": "hello"}]}],
+            "usage": {"input_tokens": 11, "output_tokens": 3}}}
+        return httpx.Response(200, text=f"data: {json.dumps(completed)}\n\ndata: [DONE]\n\n")
+
+    c = build_client("pareto-responses", base_url="https://api.paretoinference.com/v1",
+                     api_key="pareto-test-key", model="z-ai/glm-5.3-flash",
+                     transport=httpx.MockTransport(handler))
+    try:
+        r = await c.complete("instructions", "user", max_output_tokens=200)
+        assert (r.text, r.total_tokens, r.stop_reason) == ("hello", 14, "completed")
+    finally:
+        await c.aclose()
+
+
+async def test_pareto_rejects_invalid_key_without_retry():
+    c = build_client("pareto-responses", base_url="https://api.paretoinference.com/v1",
+                     api_key="invalid", model="z-ai/glm-5.3-flash",
+                     transport=httpx.MockTransport(
+                         lambda _request: httpx.Response(401, json={"error": "invalid key"})))
+    try:
+        with pytest.raises(AgentError, match="401") as error:
+            await c.complete("system", "user")
+        assert error.value.retryable is False
+    finally:
+        await c.aclose()
