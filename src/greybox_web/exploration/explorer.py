@@ -215,6 +215,9 @@ recorded responses for leaked hostname/IP evidence (leak), third-party hostnames
 (origin), URL fragments (url), or response-body markers (body); no request is made.
 - headers.security, headers.disclosure, cors.policy, cookies.flags, \
 exposure.files, exposure.dirlisting: {url} (endpoint/service optional)
+- exposure.dirlisting checks the supplied directory URL itself (when its path is \
+not /) and a fixed set of common directories at that host's root. A repeat call \
+with the same URL does not test a different directory.
 - injection.reflection, injection.errors: {url, param, location} — ONE discovered \
 parameter of ONE endpoint: an inert canary (reflection) or a single appended quote \
 (errors) is sent; unencoded HTML reflection / error signatures absent from the \

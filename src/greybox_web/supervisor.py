@@ -21,6 +21,7 @@ last event of the run.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 import uuid
@@ -1031,6 +1032,45 @@ class RunSupervisor:
         return bool(crawlable
                     and st.max_pages - st.crawl_fetched - st.crawl_reserved > 0)
 
+    async def _admit_frontier_batch(self) -> int:
+        """Advance known crawlable URLs when repeated idle proposals add no work.
+
+        This uses ordinary admission (scope and page quotas still apply). A small
+        batch lets the explorer inspect each result before another fallback.
+        """
+        if self.planner is None or not self._frontier_left():
+            return 0
+        pl = self.planner
+        st = pl.state
+        remaining = st.max_pages - st.crawl_fetched - st.crawl_reserved
+        seeds = [u for u in frontier_view(st.frontier) if is_work_url(u)][:min(8, remaining)]
+        if not seeds:
+            return 0
+
+        async def fn(session: AsyncSession) -> int:
+            gtx = GraphTx(session, self.run_id, self.stats,
+                          agent_id=self._agents["planner"])
+            await pl.begin_cycle(session)
+            variant = "frontier-drain:" + hashlib.sha256(
+                "\n".join(seeds).encode()).hexdigest()[:16]
+            wo = await pl.create_wo(
+                session, gtx, tool="discovery.crawl", kind="discovery",
+                title="Crawl remaining known URLs",
+                reason="The explorer admitted no new work while crawlable URLs "
+                       "and page budget remained",
+                params={"url": seeds[0], "seeds": seeds,
+                        "max_pages": len(seeds)},
+                priority=15, parent_node_id=st.objective_node_id,
+                variant=variant)
+            if wo is None:
+                return 0
+            await pl.decision(session, "frontier_drain",
+                              f"crawling {len(seeds)} remaining known URL(s)",
+                              work_orders=[wo], considered=len(seeds))
+            return len(seeds)
+
+        return await tx_write(self.factory, fn)
+
     async def _explore_idle(self) -> bool:
         """The queue is empty: ask the model for more work. True keeps the run going
         (new work was admitted, or the model is simply asked again); False ends it.
@@ -1123,6 +1163,9 @@ class RunSupervisor:
                 f"No new work ({human}); asking the AI planner again "
                 f"(round {self._empty_rounds} of {EMPTY_ROUNDS_TO_COMPLETE})",
                 {"decision": "explorer_no_work", **data})
+            return True
+        if await self._admit_frontier_batch():
+            self._reset_empty_rounds()
             return True
         # Stop on value, not on silence alone: if the coverage verdict still names
         # actionable gaps, put them in front of the agent once before ending.

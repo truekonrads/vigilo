@@ -348,7 +348,7 @@ async def reap_expired_leases(factory, worker_id: str | None = None) -> int:
 
 RESUMABLE_END_REASONS = frozenset({
     "lease_expired", "cancelled", "error", "budget_requests", "budget_time",
-    "completed", "budget_exhausted", "blocked", "needs_authorisation"})
+    "completed", "stalled", "budget_exhausted", "blocked", "needs_authorisation"})
 
 
 async def resume_run(session: AsyncSession, run: GreyboxRun, *, user_id: uuid.UUID,

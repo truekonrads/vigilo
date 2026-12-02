@@ -415,6 +415,11 @@ class Planner:
                     session, spec, "params_not_allowed",
                     f"{spec.tool} accepts only {', '.join(registered.param_keys)}; "
                     f"unknown: {', '.join(not_allowed)}")
+        if spec.tool == "exposure.dirlisting":
+            # v2 also probes the supplied directory. Persist the revision so a
+            # resumed run may repeat a v1 check whose identical URL previously
+            # taught it nothing; the model cannot set this internal marker.
+            params["_probe_revision"] = "target-v2"
         # An enumerated option takes one of a fixed set: an unsupported value is a
         # refusal with a reason, never silently treated as "no result" (seen in the field: a
         # netview.reexamine with kind=endpoint answered "nothing to re-examine").
@@ -510,7 +515,8 @@ class Planner:
         if spec.asset_id is not None:
             asset = await session.get(GreyboxAsset, spec.asset_id)
             asset_key = asset.key if asset is not None else ""
-        dedup = f"{spec.tool}|{asset_key}|{spec.variant}"[:300]
+        dedup = (f"{spec.tool}|{asset_key}|{spec.variant}"
+                 + ("|target-v2" if spec.tool == "exposure.dirlisting" else ""))[:300]
         if dedup in st.seen_dedup:
             return Rejection("duplicate")
         if await session.scalar(select(GreyboxWorkOrder.id).where(

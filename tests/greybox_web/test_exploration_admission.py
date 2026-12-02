@@ -187,6 +187,39 @@ async def test_llm_priority_bounds_and_duplicates_silent(session_maker, run_id):
     assert n == 1
 
 
+async def test_resumed_dirlisting_can_repeat_pre_fix_probe(session_maker, run_id):
+    """An old no-yield check did not probe its input directory; v2 must run once."""
+    pl, _ = await _planner(session_maker, run_id)
+    async with session_maker() as s:
+        run = await s.get(GreyboxRun, run_id)
+        url = run.base_url.rstrip("/") + "/thorns/"
+    proposal = _reply(actions=[{
+        "tool": "exposure.dirlisting", "params": {"url": url},
+        "reason": "Check the supplied directory", "variant": "thorns"}])
+    llm = LlmProposer()
+    llm.store(proposal, model="fake", tokens=1)
+    old = (await _admit_all(session_maker, pl, llm.pop().groups[0].specs))[0]
+    assert isinstance(old, GreyboxWorkOrder)
+    async with session_maker() as s:
+        row = await s.get(GreyboxWorkOrder, old.id)
+        row.params = {"url": url}
+        row.dedup_key = row.dedup_key.removesuffix("|target-v2")
+        row.status = "done"
+        await s.commit()
+
+    resumed, _ = await _planner(session_maker, run_id)
+    llm.store(proposal, model="fake", tokens=1)
+    new = (await _admit_all(session_maker, resumed,
+                            llm.pop().groups[0].specs))[0]
+    assert isinstance(new, GreyboxWorkOrder)
+    assert new.id != old.id
+    assert new.params["_probe_revision"] == "target-v2"
+    llm.store(proposal, model="fake", tokens=1)
+    repeated = (await _admit_all(session_maker, resumed,
+                                 llm.pop().groups[0].specs))[0]
+    assert repeated.reason == "duplicate"
+
+
 async def test_standalone_hypotheses_open_analyst_leads(session_maker, run_id):
     """Hypotheses the model cannot act on stay open for the analyst (platform opens
     them like any lead — through apply(), not admission)."""

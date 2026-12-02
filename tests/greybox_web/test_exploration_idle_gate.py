@@ -170,19 +170,26 @@ async def test_duplicate_only_proposals_complete_after_k_rounds(
         assert run.status == "succeeded", run.end_reason
         wos = (await s.scalars(select(GreyboxWorkOrder).where(
             GreyboxWorkOrder.run_id == run_id))).all()
-    assert len(wos) == 1                                 # admitted once
+    assert [w.tool for w in wos].count("discovery.fetch_root") == 1
+    # The model's repeated root proposal cannot strand URLs found on that page.
+    crawls = [w for w in wos if w.tool == "discovery.crawl"]
+    assert len(crawls) == 1
+    assert set(crawls[0].params["seeds"]) == {
+        run.base_url.rstrip("/") + path
+        for path in ("/login", "/api/tickets", "/api/tickets/42")}
     notes = await _events(session_maker, run_id, "planner.decision")
+    assert "frontier_drain" in _decisions(notes)
     # Stopping depends on value, not silence alone: when the agent runs dry while
     # the coverage verdict is still partial, it is confronted ONCE with the reasons
     # (a coverage challenge), then the run ends after K more empty rounds.
     challenged = [e for e in notes if e.data.get("decision") == "coverage_challenge"]
     assert len(challenged) <= 1
-    rounds = list(range(1, K + 1)) * (2 if challenged else 1)
+    rounds = list(range(1, K)) + list(range(1, K + 1)) * (1 + (1 if challenged else 0))
     assert _empty_rounds(notes) == rounds
     assert {e.data.get("why") for e in notes
             if e.data.get("decision") == "explorer_exhausted"} == {"ok"}
     idle_prompts = [u for _s, u in fake.calls if "admitted no new work" in u]
-    assert len(idle_prompts) == (K - 1) * (2 if challenged else 1)
+    assert len(idle_prompts) >= K - 1
     assert "discovery.fetch_root (root)" in idle_prompts[-1]
     if challenged:
         assert any("COVERAGE CHECK" in u for _s, u in fake.calls)

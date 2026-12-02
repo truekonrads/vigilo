@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Callable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from src.greybox_web.netguard import HttpResponse, ScopeViolation, TransportFailure
 from src.greybox_web.tools import (
@@ -197,8 +197,16 @@ async def dirlisting(ctx: ToolContext) -> ToolResult:
     findings: list[FindingSpec] = []
     found: list[str] = []
     blocked = 0
-    for path in DIRS:
-        url = urljoin(root, path)
+    # The supplied directory is itself a candidate. urljoin(root, "/static/")
+    # discards its path, so the old probe of /thorns/ never requested /thorns/.
+    parsed = urlsplit(root)
+    target_path = parsed.path.rstrip("/") + "/"
+    candidates = [(path, urljoin(root, path)) for path in DIRS]
+    if target_path != "/":
+        target_url = urlunsplit((parsed.scheme, parsed.netloc, target_path, "", ""))
+        if target_url not in {url for _, url in candidates}:
+            candidates.insert(0, (target_path, target_url))
+    for path, url in candidates:
         resp = await _probe(ctx, url)
         if resp is None:
             blocked += 1
@@ -214,9 +222,9 @@ async def dirlisting(ctx: ToolContext) -> ToolResult:
         key=f"exposure.dirlisting|{root}",
         label=f"directory listings: {', '.join(found)}" if found
         else f"no directory listings under {root}",
-        url=root, facts={"probed": len(DIRS), "found": found, "blocked": blocked})
+        url=root, facts={"probed": len(candidates), "found": found, "blocked": blocked})
     return ToolResult(
-        summary=f"probed {len(DIRS)} dirs, {len(found)} listing(s)" if found
-        else f"probed {len(DIRS)} dirs, no listings",
-        counts={"probed": len(DIRS), "found": len(found), "blocked": blocked},
+        summary=f"probed {len(candidates)} dirs, {len(found)} listing(s)" if found
+        else f"probed {len(candidates)} dirs, no listings",
+        counts={"probed": len(candidates), "found": len(found), "blocked": blocked},
         observations=[obs], findings=findings)
