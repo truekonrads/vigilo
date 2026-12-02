@@ -61,13 +61,40 @@ async def me(request: Request):
     return JSONResponse({"error": "unauthorized"}, status_code=401)
 
 
+async def token_only_app(request: Request):
+    return HTMLResponse("""<html><body><script>
+      if (location.search.includes('code=ok')) {
+        fetch('/realms/test/protocol/openid-connect/token', {method:'POST'})
+          .then(r => r.json()).then(() => {document.body.textContent = 'Workspace';});
+      } else { location.href = '/token-only-auth'; }
+    </script></body></html>""")
+
+
+async def token_only_form(request: Request):
+    return HTMLResponse("""<html><body><form method="post" action="/token-only-authenticate">
+      <input name="username"><input name="password" type="password">
+      <input type="submit" value="Sign in"></form></body></html>""")
+
+
+async def token_only_authenticate(request: Request):
+    data = await request.form()
+    if data.get("username") == "tester" and data.get("password") == "test-password":
+        return RedirectResponse("/token-only?code=ok", status_code=302)
+    return HTMLResponse("Invalid credentials", status_code=401)
+
+
 @pytest.fixture
 def oidc_app():
     import uvicorn
 
     service = Starlette(routes=[Route("/", app), Route("/auth", form),
         Route("/authenticate", authenticate, methods=["POST"]),
-        Route("/token", token, methods=["POST"]), Route("/api/me", me)])
+        Route("/token", token, methods=["POST"]), Route("/api/me", me),
+        Route("/token-only", token_only_app),
+        Route("/token-only-auth", token_only_form),
+        Route("/token-only-authenticate", token_only_authenticate, methods=["POST"]),
+        Route("/realms/test/protocol/openid-connect/token", token,
+              methods=["POST"])])
     server = uvicorn.Server(uvicorn.Config(service, host="127.0.0.1", port=0,
         log_level="warning", lifespan="off", access_log=False))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -102,6 +129,28 @@ async def test_browser_login_establishes_only_a_valid_identity(oidc_app,
         else:
             assert client.sessions() == []
             assert client.jar("tester") is None
+    finally:
+        await browser.close_run(ctx.run_id)
+        await client.aclose()
+
+
+async def test_browser_login_accepts_oidc_token_without_immediate_app_api_call(oidc_app):
+    _, scope, errors = build_scope(oidc_app, {}, PolicyContext(allow_private=True))
+    assert not errors
+    client = GuardedHttpClient(scope=scope, budget=Budget(100, 60),
+        policy=NetPolicy(allow_private=True), rate_limit_rps=100)
+    secret = {"user": "tester", "password": "test-password", "body": "browser",
+              "login_url": oidc_app + "token-only"}
+    ctx = ToolContext(http=client.bind("auth.login"), base_url=oidc_app,
+        scope=scope, limits={}, params={"url": oidc_app, "account": "tester"},
+        account_credentials=lambda _: secret, run_id="browser-login-token-only")
+    try:
+        result = await auth.login(ctx)
+        assert result.counts["established"] == 1, result.summary
+        response = await client.bind("verify").get(oidc_app + "api/me",
+                                                   session="tester")
+        assert response.status == 200
+        assert TOKEN not in str(result)
     finally:
         await browser.close_run(ctx.run_id)
         await client.aclose()

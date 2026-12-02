@@ -384,6 +384,19 @@ def _handler(ctx: ToolContext, call: _Call, guard_session: str | None,
             await route.abort("blockedbyclient")
             return
         call.exchange_ids.extend(i for i in (resp.exchange_ids or []) if i is not None)
+        # Some OIDC SPAs complete the code exchange before making any API call.
+        # Keep the token issued by the in-scope identity provider so a successful
+        # return to the app can establish the named session in that case too.
+        if (auth_capture and auth_capture.get("enabled") and resp.status == 200
+                and _is_idp_url(url, scope)
+                and urlsplit(url).path.lower().endswith(
+                    "/protocol/openid-connect/token")):
+            from src.greybox_web.tools.auth import token_from_body
+            token, scheme = token_from_body(resp)
+            if token and scheme == "Bearer":
+                from src.greybox_web import redaction
+                redaction.register_secret(token)
+                auth_capture["oidc_bearer"] = f"Bearer {token}"
         if (auth_capture and request_session == auth_capture.get("label")
                 and 200 <= resp.status < 300
                 and not _is_idp_url(url, scope)):
@@ -830,8 +843,15 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
                     await _protect_jar(page, ctx, label)
                     app_host = urlsplit(ctx.base_url).hostname
                     final = urlsplit(page.url)
+                    oidc_bearer = capture.get("oidc_bearer")
+                    returned_to_app = (final.hostname == app_host and
+                                       await page.locator('input[type="password"]').count() == 0)
+                    if returned_to_app and oidc_bearer and not any(
+                            s.get("label") == label for s in ctx.http.sessions()):
+                        ctx.http.establish_session(label, None, oidc_bearer)
                     established = (final.hostname == app_host and
-                                   capture.get("successful_requests", 0) > 0 and
+                                   (capture.get("successful_requests", 0) > 0
+                                    or (returned_to_app and bool(oidc_bearer))) and
                                    label in {s.get("label") for s in ctx.http.sessions()})
                     if established:
                         reason = "browser session established"
