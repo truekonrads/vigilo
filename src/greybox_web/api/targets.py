@@ -4,14 +4,17 @@
 """
 from __future__ import annotations
 
+import asyncio
+import json
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urljoin
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -638,8 +641,18 @@ async def validate_target_login(
     session: AsyncSession = Depends(get_async_session),
 ) -> LoginValidationResponse:
     """Check selected accounts without starting an assessment or persisting traffic."""
+    return await _validate_target_login(target_id, payload, user, session)
+
+
+async def _validate_target_login(
+    target_id: uuid.UUID, payload: LoginValidationRequest, user: User,
+    session: AsyncSession,
+    progress: Callable[[str, str, str | None], None] | None = None,
+) -> LoginValidationResponse:
     from src.greybox_web.login_validation import check_account
 
+    if progress:
+        progress("scope", "Checking target scope and selected accounts", None)
     target = await get_target_or_404(session, user, target_id)
     if not payload.authorization_confirmed:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -694,13 +707,67 @@ async def validate_target_login(
     limits = stored_limits(target.limits).model_dump()
     started = time.monotonic()
     try:
-        results = [await check_account(base_url=base_url, login_url=start_url,
-                                       scope=scope, limits=limits, label=label,
-                                       secret=secret, proxy=proxy)
-                   for label, secret, start_url in accounts]
+        results = []
+        for label, secret, start_url in accounts:
+            if progress:
+                progress("account", "Starting login check", label)
+            result = await check_account(
+                base_url=base_url, login_url=start_url, scope=scope, limits=limits,
+                label=label, secret=secret, proxy=proxy,
+                progress=(lambda stage, message, account=label:
+                          progress(stage, message, account)) if progress else None)
+            results.append(result)
+            if progress:
+                progress("account_result", result.detail, label)
         return LoginValidationResponse(
             ok=all(item.established for item in results),
             login_url=urljoin(base_url, payload.login_url) if payload.login_url else None,
             accounts=results, elapsed_ms=int((time.monotonic() - started) * 1000))
     finally:
         _LOGIN_CHECK_ACTIVE.discard(target_id)
+
+
+@router.post("/targets/{target_id}/validate-login/stream", response_model=None)
+async def stream_target_login_validation(
+    target_id: uuid.UUID,
+    payload: LoginValidationRequest,
+    user: User = Depends(current_active_user),
+    session: AsyncSession = Depends(get_async_session),
+) -> StreamingResponse:
+    """Stream secret-free login steps to the validation popup as NDJSON."""
+    await get_target_or_404(session, user, target_id)
+    if not payload.authorization_confirmed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            "Confirm authorization to test this target")
+
+    async def events():
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+        async def work() -> None:
+            try:
+                result = await _validate_target_login(
+                    target_id, payload, user, session,
+                    lambda stage, message, account: queue.put_nowait({
+                        "kind": "progress", "stage": stage,
+                        "message": message, "account": account}))
+                queue.put_nowait({"kind": "done", "result": result.model_dump(mode="json")})
+            except HTTPException as exc:
+                queue.put_nowait({"kind": "error", "message": str(exc.detail)})
+            except Exception as exc:  # noqa: BLE001 — no secret or URL in output
+                queue.put_nowait({"kind": "error", "message":
+                                  f"Login check could not complete ({type(exc).__name__})"})
+
+        task = asyncio.create_task(work())
+        try:
+            while True:
+                event = await queue.get()
+                yield json.dumps(event, separators=(",", ":")) + "\n"
+                if event["kind"] in ("done", "error"):
+                    break
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store",
+                                      "X-Accel-Buffering": "no"})

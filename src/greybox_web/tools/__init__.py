@@ -212,6 +212,8 @@ class ToolContext:
     run_id: Any = None
     # Operator-supplied inventory reader (artifact capability), or None.
     inventory: Any = None
+    # Ephemeral operator feedback for a login-only check; never part of a run.
+    progress: Callable[[str, str], None] | None = None
 
     @staticmethod
     def token() -> str:

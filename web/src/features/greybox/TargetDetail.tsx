@@ -6,9 +6,10 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Badge, Breadcrumb, EmptyState, ErrorBoundary, ModeBadge, StatusBadge, TabPanel, Tabs } from "../../components/ui";
 import { greyboxApi } from "./api";
 import { NewGreyboxForm } from "./NewGreyboxForm";
+import { LoginValidationDialog } from "./LoginValidationDialog";
 import { formatDuration, newIdempotencyKey, shortId } from "./format";
 import { RelativeTime } from "./RelativeTime";
-import { RUN_TERMINAL, type LoginValidationResponse, type RunSummary, type TargetRead } from "./types";
+import { RUN_TERMINAL, type LoginValidationEvent, type LoginValidationResponse, type RunSummary, type TargetRead } from "./types";
 import { NoModelNotice } from "./NewGreyboxForm";
 import { useStartRun } from "./useStartRun";
 import { useGreyboxConfig } from "./useGreyboxConfig";
@@ -61,6 +62,9 @@ export function TargetDetail() {
   const [loginResult, setLoginResult] = useState<LoginValidationResponse | null>(null);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginDialogOpen, setLoginDialogOpen] = useState(false);
+  const [loginSteps, setLoginSteps] = useState<Extract<LoginValidationEvent, { kind: "progress" }>[]>([]);
+  const loginController = useRef<AbortController | null>(null);
   const startRun = useStartRun();
   // One idempotency key per start intent: a retry after a network error reuses it.
   const startKey = useRef(newIdempotencyKey());
@@ -92,6 +96,8 @@ export function TargetDetail() {
   useEffect(() => {
     void load();
   }, [load, location.key]);
+
+  useEffect(() => () => loginController.current?.abort(), []);
 
   const setTab = (t: Tab) => {
     const next = new URLSearchParams(params);
@@ -130,21 +136,40 @@ export function TargetDetail() {
 
   async function checkLogin() {
     if (!target || !authorized) return;
+    const controller = new AbortController();
+    loginController.current = controller;
+    setLoginDialogOpen(true);
     setLoginBusy(true);
     setLoginError(null);
     setLoginResult(null);
+    setLoginSteps([]);
     try {
-      setLoginResult(await greyboxApi.validateLogin(target.id, {
+      await greyboxApi.validateLoginStream(target.id, {
         authorization_confirmed: true,
         ...(loginScreen.trim() ? { login_url: loginScreen.trim() } : {}),
-      }));
+      }, (event) => {
+        if (event.kind === "progress") setLoginSteps((steps) => [...steps, event]);
+        if (event.kind === "done") setLoginResult(event.result);
+      }, controller.signal);
     } catch (e) {
-      setLoginError(e instanceof ApiError && e.status === 429
-        ? "A login check is already running or finished moments ago. Try again shortly."
-        : e instanceof Error ? e.message : "Login check failed");
+      if (!controller.signal.aborted) {
+        setLoginError(e instanceof ApiError && e.status === 429
+          ? "A login check is already running or finished moments ago. Try again shortly."
+          : e instanceof Error ? e.message : "Login check failed");
+      }
     } finally {
-      setLoginBusy(false);
+      if (loginController.current === controller) {
+        loginController.current = null;
+        setLoginBusy(false);
+      }
     }
+  }
+
+  function closeLoginDialog() {
+    loginController.current?.abort();
+    loginController.current = null;
+    setLoginBusy(false);
+    setLoginDialogOpen(false);
   }
 
   async function toggleArchived() {
@@ -378,22 +403,6 @@ export function TargetDetail() {
                     </button>
                     {!target.accounts?.length && <p className="mt-2 text-xs text-slate">Select test accounts in the Edit tab first.</p>}
                     {!authorized && <p className="mt-2 text-xs text-slate">Confirm authorisation above to validate login.</p>}
-                    {loginError && <p role="alert" className="mt-2 text-sm text-severity-critical">{loginError}</p>}
-                    {loginResult && (
-                      <div role="status" className="mt-3 text-sm">
-                        <p className="font-medium">{loginResult.ok ? "All selected accounts established a session." : "Some accounts could not establish a session."}</p>
-                        <ul className="mt-2 space-y-2">
-                          {loginResult.accounts.map((account) => (
-                            <li key={account.label} className="rounded-md border border-line p-2">
-                              <span className={account.established ? "text-emerald-700" : "text-severity-critical"}>
-                                {account.label}: {account.established ? "Session established" : "Session not established"}
-                              </span>
-                              <span className="block text-xs text-slate">{account.detail} · {account.requests} requests · {formatDuration(account.elapsed_ms / 1000)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
                   </div>
                 )}
                 {startError && (
@@ -469,6 +478,10 @@ export function TargetDetail() {
           onConfirm={remove}
           onCancel={() => setConfirmDelete(false)}
         />
+      )}
+      {loginDialogOpen && target && (
+        <LoginValidationDialog targetName={target.name} steps={loginSteps} busy={loginBusy}
+          error={loginError} result={loginResult} onClose={closeLoginDialog} />
       )}
     </div>
   );
