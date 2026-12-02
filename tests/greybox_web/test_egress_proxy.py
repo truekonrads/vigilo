@@ -79,15 +79,19 @@ async def make_proxy(client, admin_token, url: str, **over) -> dict:
 # ------------------------------------------------------------------ switch, authz, CRUD
 
 
-async def test_master_switch_off_is_404_and_targets_cannot_select(
+async def test_master_switch_off_has_empty_available_list_and_forbids_management(
         client, admin_token, user_token, target_server):
-    for path in ("/greybox/egress-proxies", "/greybox/egress-proxies/available",
+    for path in ("/greybox/egress-proxies",
                  f"/greybox/egress-proxies/{uuid.uuid4()}"):
         for token in (admin_token, user_token):
-            assert (await client.get(path, headers=h(token))).status_code == 404
+            assert (await client.get(path, headers=h(token))).status_code == 403
+    for token in (admin_token, user_token):
+        r = await client.get("/greybox/egress-proxies/available", headers=h(token))
+        assert r.status_code == 200 and r.json() == []
+    assert (await client.get("/greybox/egress-proxies/available")).status_code == 401
     r = await client.post("/greybox/egress-proxies", headers=h(admin_token),
                           json=proxy_body("http://127.0.0.1:3128"))
-    assert r.status_code == 404
+    assert r.status_code == 403
     r = await client.post("/greybox/targets", headers=h(user_token), json={
         "name": "t", "base_url": target_server.url,
         "egress_proxy_id": str(uuid.uuid4())})

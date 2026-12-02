@@ -44,7 +44,7 @@ export const greyboxApi = {
     request<EgressProxy>(`/greybox/egress-proxies/${encodeURIComponent(id)}`, { method: "PATCH", ...json(body) }),
   deleteEgressProxy: (id: string) =>
     request<void>(`/greybox/egress-proxies/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  /** Any user. Resolves null when the route 404s (feature off); callers hide everything. */
+  /** Any user. Older servers may 404 when the feature is off. */
   availableEgressProxies: (): Promise<AvailableEgressProxy[] | null> =>
     request<AvailableEgressProxy[]>("/greybox/egress-proxies/available").catch((e: unknown) => {
       if (e instanceof ApiError && e.status === 404) return null;

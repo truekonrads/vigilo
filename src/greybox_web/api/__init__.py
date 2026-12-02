@@ -23,6 +23,7 @@ def build_routers() -> list[APIRouter]:
         analyses, config, defenses, egress_proxies, events, findings, graph, hints, runs, targets, traffic)
 
     greybox_router = APIRouter(dependencies=[Depends(require_greybox_enabled)])
+    greybox_router.include_router(egress_proxies.available_router)
     greybox_router.include_router(egress_proxies.router)
     greybox_router.include_router(targets.router)
     greybox_router.include_router(runs.router)

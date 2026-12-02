@@ -1,7 +1,8 @@
 """Opt-in egress proxies. Admin CRUD plus the user-visible ``available`` list.
 
-The routes are mounted behind the grey-box flag AND ``VIGILO_GREYBOX_EGRESS_PROXIES_ENABLED``
-(404 when off). Proxy credentials are Fernet-encrypted in one blob and are never returned,
+The routes are mounted behind the grey-box flag. When egress proxies are disabled,
+the available collection is empty and management operations are forbidden.
+Proxy credentials are Fernet-encrypted in one blob and are never returned,
 never logged and never part of any run snapshot; the ``has_credentials`` flag is all the
 API reveals.
 """
@@ -34,11 +35,13 @@ logger = logging.getLogger(__name__)
 
 def require_egress_proxies_enabled() -> None:
     if not gb_settings.egress_proxies_enabled():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=NOT_FOUND)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Egress proxies are disabled on this platform")
 
 
 router = APIRouter(prefix="/greybox", tags=["greybox"],
                    dependencies=[Depends(require_egress_proxies_enabled)])
+available_router = APIRouter(prefix="/greybox", tags=["greybox"])
 
 
 # ----------------------------------------------------------------------- validation
@@ -227,11 +230,13 @@ async def proxy_problem(session: AsyncSession, proxy_id: uuid.UUID,
 # ------------------------------------------------------------------------- routes
 
 
-@router.get("/egress-proxies/available", response_model=list[EgressProxyAvailable])
+@available_router.get("/egress-proxies/available", response_model=list[EgressProxyAvailable])
 async def available_proxies(
     _: User = Depends(current_active_user),
     session: AsyncSession = Depends(get_async_session),
 ) -> list[EgressProxyAvailable]:
+    if not gb_settings.egress_proxies_enabled():
+        return []
     rows = (await session.scalars(
         select(GreyboxEgressProxy).where(GreyboxEgressProxy.enabled.is_(True))
         .order_by(GreyboxEgressProxy.name))).all()

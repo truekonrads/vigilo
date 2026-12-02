@@ -7,7 +7,7 @@ import type { AvailableEgressProxy } from "./types";
 
 export const ADMIN_PROXIES_PATH = "/admin#egress-proxies";
 
-/** Available proxies for the current user; `null` = feature off (404) or failed: hide everything. */
+/** Available proxies for the current user; `null` = older server or failed request. */
 export function useAvailableProxies(): AvailableEgressProxy[] | null | undefined {
   const [list, setList] = useState<AvailableEgressProxy[] | null | undefined>(undefined);
   useEffect(() => {
