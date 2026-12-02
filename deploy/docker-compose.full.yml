@@ -1,5 +1,5 @@
 # Full platform — everything needed to run REAL scans through the API/UI:
-#   Traefik (TLS reverse proxy) + Postgres + API + UI + MailHog + Temporal + Worker.
+#   Traefik (TLS reverse proxy) + Postgres + API + UI + Mailpit + Temporal + Worker.
 #
 # A job created in the UI/API starts the WhiteboxEngineWorkflow on Temporal;
 # the persistent worker (built from the root Dockerfile) runs it against the repo on a
@@ -11,7 +11,7 @@
 #   • UI      — the sole public router (Host rule + TLS via the `orgca` resolver).
 #   • API     — NO router, NO published port. Reached only by the UI's nginx, which
 #               proxies /api → api:8080 internally (see web/nginx.conf).
-#   • Postgres / Temporal / MailHog — no router, no published port. Internal only.
+#   • Postgres / Temporal / Mailpit — no router, no published port. Internal only.
 #
 # ── Certificates ────────────────────────────────────────────────────────────
 # TLS certificates are issued over ACME (HTTP-01 challenge on :80) and stored in
@@ -100,9 +100,10 @@ services:
     networks: [vigilo_net]           # internal only — no published port
 
   mailhog:
-    image: mailhog/mailhog:latest
-    # Dev mail catcher — internal only, NO published port. To read caught mail,
-    # port-forward temporarily: `docker compose port mailhog 8025` / an SSH tunnel.
+    image: axllent/mailpit:v1.34.0
+    # Dev mail catcher — internal only, NO published port. The service name
+    # stays mailhog for existing SMTP defaults; Mailpit supports ARM64.
+    # Its web inbox listens on 8025 inside the Docker network.
     # In production, point the API at a real relay (VIGILO_SMTP_* in .env) instead.
     restart: unless-stopped
     networks: [vigilo_net]
@@ -196,7 +197,7 @@ services:
       # containers (docker engine) are told to call.
       VIGILO_INTERNAL_PORT: 8081
       VIGILO_INTERNAL_API_URL: ${VIGILO_INTERNAL_API_URL:-http://api:8081}
-      # Email: defaults target the bundled MailHog (catches all mail, no auth).
+      # Email: defaults target the bundled Mailpit (catches all mail, no auth).
       # For a real relay set HOST/PORT and, if needed, USER/PASSWORD/STARTTLS.
       VIGILO_SMTP_HOST: ${VIGILO_SMTP_HOST:-mailhog}
       VIGILO_SMTP_PORT: ${VIGILO_SMTP_PORT:-1025}

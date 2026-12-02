@@ -231,7 +231,7 @@ a separate API listener. Never publish or proxy its port.
 | Variable | Default | Meaning |
 |---|---|---|
 | `VIGILO_SMTP_HOST` | (unset → no email) | SMTP server. In the full compose this is `mailhog` |
-| `VIGILO_SMTP_PORT` | `25` | (MailHog uses `1025`) |
+| `VIGILO_SMTP_PORT` | `25` | (bundled Mailpit uses `1025`) |
 | `VIGILO_SMTP_FROM` | `vigilo@example.com` | sender |
 | `VIGILO_UI_BASE_URL` | (unset) | public UI URL — used in invite + completion email links |
 
@@ -266,7 +266,7 @@ a separate API listener. Never publish or proxy its port.
 
 The full stack runs behind **Traefik**, which terminates TLS and is the only service
 with published host ports (`80` → redirects to `443`, and `443`). The UI is the sole
-public router; the API, Postgres, Temporal and MailHog have no router and no published
+public router; the API, Postgres, Temporal and Mailpit have no router and no published
 port — they are reachable only on the internal Docker network. The UI's nginx proxies
 `/api` to the API internally, so the API is never exposed directly.
 
