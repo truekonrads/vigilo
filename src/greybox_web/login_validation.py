@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from src.greybox_web import redaction
 from src.greybox_web.netguard import Budget, GuardedHttpClient, NetPolicy, NullRecorder
@@ -23,7 +23,9 @@ MAX_SECONDS_PER_ACCOUNT = 45
 
 async def check_account(*, base_url: str, login_url: str, scope: ScopePolicy,
                         limits: dict[str, Any], label: str, secret: dict[str, Any],
-                        proxy: Any = None) -> AccountLoginValidation:
+                        proxy: Any = None,
+                        progress: Callable[[str, str], None] | None = None
+                        ) -> AccountLoginValidation:
     """Try one operator account once, with the same tool used by an assessment."""
     started = time.monotonic()
     run_key = uuid.uuid4()
@@ -41,7 +43,8 @@ async def check_account(*, base_url: str, login_url: str, scope: ScopePolicy,
                       scope=scope, limits=limits,
                       params={"url": login_url, "account": label}, run_id=run_key,
                       account_credentials=lambda requested: account
-                      if requested == label else None)
+                      if requested == label else None,
+                      progress=progress)
     try:
         try:
             result = await asyncio.wait_for(auth.login(ctx),

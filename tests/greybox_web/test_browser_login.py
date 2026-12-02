@@ -210,3 +210,37 @@ async def test_login_validation_api_is_scoped_and_creates_no_run(
     async with session_maker() as db:
         assert await db.scalar(select(func.count()).select_from(GreyboxRun)) == 0
         assert await db.scalar(select(func.count()).select_from(GreyboxHttpExchange)) == 0
+
+
+async def test_login_validation_stream_reports_steps_and_result(
+        oidc_app, client, user_token):
+    credential = await client.post("/credentials", headers=h(user_token), json={
+        "kind": "login_account", "label": "tester",
+        "secret": json.dumps({"user": "tester", "password": "test-password",
+                              "body": "browser"})})
+    assert credential.status_code == 201
+    target = await create_target(client, user_token, base_url=oidc_app,
+                                 account_ids=[credential.json()["id"]])
+    response = await client.post(
+        f"/greybox/targets/{target['id']}/validate-login/stream",
+        headers=h(user_token), json={"authorization_confirmed": True})
+    assert response.status_code == 200, response.text
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert events[0].get("stage") == "scope", events
+    assert [event.get("stage") for event in events if event["kind"] == "progress"] == [
+        "scope", "account", "opening", "form", "submitting", "checking",
+        "account_result"]
+    assert events[-1]["kind"] == "done"
+    assert events[-1]["result"]["ok"] is True
+    assert "test-password" not in response.text
+    assert TOKEN not in response.text
+
+    blocked = await client.post(
+        f"/greybox/targets/{target['id']}/validate-login/stream",
+        headers=h(user_token), json={
+            "authorization_confirmed": True,
+            "login_url": "https://outside.example/login"})
+    assert blocked.status_code == 200
+    error_events = [json.loads(line) for line in blocked.text.splitlines()]
+    assert error_events[-1] == {
+        "kind": "error", "message": "The login screen is outside the target scope"}

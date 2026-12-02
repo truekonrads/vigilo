@@ -814,12 +814,16 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
     reason = "login did not return to the application"
     established = False
     try:
+        if ctx.progress:
+            ctx.progress("opening", "Opening the login screen")
         await page.goto(start, wait_until="domcontentloaded")
         await _settle(page, 1000)
         password = page.locator('input[type="password"]').first
         if await password.count() == 0:
             reason = "no password form appeared"
         else:
+            if ctx.progress:
+                ctx.progress("form", "Password form found")
             form = password.locator("xpath=ancestor::form[1]")
             action = await form.evaluate("f => f.action") if await form.count() else ""
             if not action or not ctx.scope.check_url(action).allowed:
@@ -833,6 +837,8 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
                     await user.fill(str(secret["user"]))
                     await password.fill(str(secret["password"]))
                     capture["enabled"] = True
+                    if ctx.progress:
+                        ctx.progress("submitting", "Submitting the selected account")
                     submit = form.locator('button[type="submit"], '
                                           'input[type="submit"]').first
                     if await submit.count():
@@ -840,6 +846,8 @@ async def login_account(ctx: ToolContext, label: str, secret: dict[str, Any]
                     else:
                         await password.press("Enter")
                     await _settle(page, 1800)
+                    if ctx.progress:
+                        ctx.progress("checking", "Checking the return to the application")
                     await _protect_jar(page, ctx, label)
                     app_host = urlsplit(ctx.base_url).hostname
                     final = urlsplit(page.url)

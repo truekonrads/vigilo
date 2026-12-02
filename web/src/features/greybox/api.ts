@@ -1,11 +1,12 @@
 // Typed grey-box client. Backend paths are listed without /api;
 // `request` adds it.
-import { ApiError, getToken, request } from "../../api/client";
+import { ApiError, getToken, request, setToken } from "../../api/client";
 import type {
   AssetDetail, AssetGraphResponse, AssetNode, CancelRunRequest, ResumeRunRequest,
   Defense, DefenseDownloadFormat, SecurityModelView, DefenseFilter, Finding, FindingStatus, FindingSummary, GreyboxConfig, Severity, Hint, HintCreate, ReportRead, Page, RunRead, RunStatus, RunSummary, StartRunRequest,
   Exchange, ExchangeList, TrafficQuery, TargetCreate, TargetRead, TargetUpdate, TargetValidation,
-  EgressProxy, EgressProxyWrite, AvailableEgressProxy, PreflightResult, LoginValidationResponse,
+  EgressProxy, EgressProxyWrite, AvailableEgressProxy, PreflightResult,
+  LoginValidationResponse, LoginValidationEvent,
 } from "./types";
 
 function qs(params: Record<string, string | number | boolean | null | undefined>): string {
@@ -18,6 +19,54 @@ function qs(params: Record<string, string | number | boolean | null | undefined>
 }
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+async function streamLoginValidation(
+  targetId: string,
+  body: { authorization_confirmed: boolean; login_url?: string },
+  onEvent: (event: LoginValidationEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const response = await fetch(
+    `/api/greybox/targets/${encodeURIComponent(targetId)}/validate-login/stream`,
+    { method: "POST", headers, body: JSON.stringify(body), signal },
+  );
+  if (response.status === 401) {
+    setToken(null);
+    throw new ApiError(401, "Session expired, please log in again");
+  }
+  if (!response.ok) {
+    const raw = await response.text();
+    let message = `Login check failed (HTTP ${response.status})`;
+    try {
+      const detail = (JSON.parse(raw) as { detail?: unknown }).detail;
+      if (typeof detail === "string") message = detail;
+    } catch { /* An upstream error may return HTML. */ }
+    throw new ApiError(response.status, message);
+  }
+  if (!response.body) throw new Error("The server did not provide login progress");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let finished = false;
+  while (true) {
+    const { value, done } = await reader.read();
+    pending += decoder.decode(value, { stream: !done });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line) continue;
+      const event = JSON.parse(line) as LoginValidationEvent;
+      onEvent(event);
+      if (event.kind === "error") throw new Error(event.message);
+      if (event.kind === "done") finished = true;
+    }
+    if (done) break;
+  }
+  if (!finished) throw new Error("The login check ended before a result was returned");
+}
 
 export const greyboxApi = {
   config: () => request<GreyboxConfig>("/greybox/config"),
@@ -38,6 +87,7 @@ export const greyboxApi = {
     request<PreflightResult>(`/greybox/targets/${encodeURIComponent(targetId)}/preflight`, { method: "POST" }),
   validateLogin: (targetId: string, body: { authorization_confirmed: boolean; login_url?: string }) =>
     request<LoginValidationResponse>(`/greybox/targets/${encodeURIComponent(targetId)}/validate-login`, { method: "POST", ...json(body) }),
+  validateLoginStream: streamLoginValidation,
 
   egressProxies: () => request<EgressProxy[]>("/greybox/egress-proxies"),
   createEgressProxy: (body: EgressProxyWrite) =>

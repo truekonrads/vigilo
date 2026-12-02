@@ -169,6 +169,11 @@ export interface LoginValidationResponse {
   }[];
 }
 
+export type LoginValidationEvent =
+  | { kind: "progress"; stage: string; message: string; account: string | null }
+  | { kind: "done"; result: LoginValidationResponse }
+  | { kind: "error"; message: string };
+
 /**
  * One validation error. `loc` always starts with "body" and may contain numeric list
  * indexes, e.g. ["body","scope","allowed_hosts",1] (same shape as a 422 `detail[]`).
