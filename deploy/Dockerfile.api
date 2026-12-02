@@ -11,13 +11,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends git bubblewrap 
 COPY pyproject.toml ./
 COPY src ./src
 COPY scripts ./scripts
-RUN pip install --no-cache-dir -e ".[webapi]"
+RUN pip install --no-cache-dir -e ".[webapi,mcp]"
 # The grey-box browser capability (Playwright + headless Chromium and its system
 # libraries). Build with --build-arg GREYBOX_BROWSER=0 to leave it out: the
 # capability is then reported unavailable and never offered to the agent.
 ARG GREYBOX_BROWSER=1
 RUN if [ "$GREYBOX_BROWSER" = "1" ]; then \
-      pip install --no-cache-dir -e ".[webapi,browser]" && \
+      pip install --no-cache-dir -e ".[webapi,browser,mcp]" && \
       python -m playwright install --with-deps chromium-headless-shell && \
       rm -rf /var/lib/apt/lists/*; \
     fi

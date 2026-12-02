@@ -1,0 +1,21 @@
+# Add to docker-compose.full.yml to run local MCP without replacing the API.
+# docker compose -f deploy/docker-compose.full.yml -f deploy/docker-compose.mcp.yml \
+#   --profile mcp up -d --build --no-deps mcp
+services:
+  mcp:
+    profiles: [mcp]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+      args:
+        GREYBOX_BROWSER: "0"
+    image: vigilo-mcp:latest
+    environment:
+      VIGILO_DATABASE_URL: postgresql+asyncpg://vigilo:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/vigilo
+      VIGILO_JWT_SECRET: ${VIGILO_JWT_SECRET:?set VIGILO_JWT_SECRET}
+      VIGILO_FIRST_ADMIN_EMAIL: ${VIGILO_FIRST_ADMIN_EMAIL:-}
+      VIGILO_MCP_USER_EMAIL: ${VIGILO_MCP_USER_EMAIL:-}
+      VIGILO_MCP_API_URL: http://api:8080
+    command: ["sleep", "infinity"]
+    networks: [vigilo_net]
+    restart: unless-stopped

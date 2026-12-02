@@ -39,6 +39,9 @@ webapi-test = [
 browser = [
     "playwright>=1.48",
 ]
+mcp = [
+    "mcp>=2,<3",
+]
 
 [project.scripts]
 save-deliverable = "scripts.save_deliverable:main"
