@@ -171,6 +171,20 @@ class TestCrossRunContamination:
 
 
 class TestConcurrencyAcrossUsers:
+    @pytest.fixture
+    async def engine(self, _env, tmp_path):
+        # In-memory SQLite shares one connection across all async sessions;
+        # concurrent request transactions can commit or roll back each other's
+        # writes. Use a file DB so this test exercises independent connections.
+        from sqlalchemy.ext.asyncio import create_async_engine
+        from src.webapi.db import Base
+
+        eng = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'concurrency.db'}")
+        async with eng.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        yield eng
+        await eng.dispose()
+
     async def test_global_cap_holds_across_users(self, client, session_maker, monkeypatch):
         from src.webapi import settings as settings_mod
         monkeypatch.setenv("VIGILO_GLOBAL_CONCURRENT_RUN_CAP", "2")
