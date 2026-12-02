@@ -1,0 +1,17 @@
+# Deployment override for the read-only django-DefectDojo checkout on this host.
+# Use with its own docker-compose.yml and --project-name defectdojo.
+# The HTTP listener stays on loopback; Tailscale Serve terminates HTTPS on 8443.
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:8082:8080"
+  uwsgi:
+    environment:
+      DD_SITE_URL: https://sjpentest.swallow-algol.ts.net:8443
+      DD_CSRF_TRUSTED_ORIGINS: https://sjpentest.swallow-algol.ts.net:8443
+      DD_SESSION_COOKIE_SECURE: "True"
+      DD_CSRF_COOKIE_SECURE: "True"
+  initializer:
+    environment:
+      DD_ADMIN_MAIL: ${DD_ADMIN_MAIL:?set DD_ADMIN_MAIL}
+      DD_ADMIN_PASSWORD: ${DD_ADMIN_PASSWORD:?set DD_ADMIN_PASSWORD}
